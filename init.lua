@@ -101,6 +101,7 @@ vim.pack.add({
 -- Installed and pinned like the others, but only loaded when a debug session
 -- starts in a project that has debugpy (lua/aaron/dap.lua).
 vim.pack.add({ gh('mfussenegger/nvim-dap') }, { load = function() end })
+require('aaron.pack_check').setup()
 
 pcall(vim.cmd.colorscheme, 'nordfox')
 require('aaron.quickopen').setup()

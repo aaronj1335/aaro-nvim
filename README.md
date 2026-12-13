@@ -91,8 +91,10 @@ git config --global core.editor nvim
 
 ## Staying up to date
 
-- Plugins: `:lua vim.pack.update()`, review, `:write`, then commit
-  `nvim-pack-lock.json`.
+- Plugins: `:lua vim.pack.update()` (or "Update plugins" in the command
+  palette), review, `:write`, then commit `nvim-pack-lock.json`. Once a month
+  startup checks the plugins' repositories and, if any has new commits, asks
+  whether to open that review; No (or no network) just starts the editor.
 - Neovim, fzf and pandoc are pinned in `editor-versions.env`, which the
   [Renovate](https://github.com/apps/renovate) app updates once installed on
   this repository. `bin/editor-update` upgrades the installed ones to match.
