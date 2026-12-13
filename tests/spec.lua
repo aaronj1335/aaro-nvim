@@ -488,7 +488,7 @@ end)
 
 -- Python: language servers and debugger, gated on the project venv -----------
 
-test('python: language servers only from the project venv, one type checker', function()
+test('python: language servers only from the project venv', function()
   local dir = project('py-lsp')
   vim.fn.writefile({ 'print(1)' }, dir .. '/app.py')
   local env = venv(dir)
@@ -501,17 +501,15 @@ test('python: language servers only from the project venv, one type checker', fu
     end)
     return root
   end
-  for _, name in ipairs({ 'basedpyright', 'pyright', 'ty', 'ruff' }) do
+  for _, name in ipairs({ 'pyright', 'ruff' }) do
     eq(nil, root_of(name), name .. ' without its executable')
   end
   -- Stubs only; they're checked through root_dir, never started.
-  for _, exe in ipairs({ 'basedpyright-langserver', 'ty', 'ruff' }) do
+  for _, exe in ipairs({ 'pyright-langserver', 'ruff' }) do
     vim.fn.writefile({ '#!/bin/sh' }, env .. '/bin/' .. exe)
     vim.uv.fs_chmod(env .. '/bin/' .. exe, tonumber('755', 8))
   end
-  eq(vim.uv.fs_realpath(dir), root_of('basedpyright'))
-  eq(nil, root_of('pyright'))
-  eq(nil, root_of('ty'), 'only the preferred type checker')
+  eq(vim.uv.fs_realpath(dir), root_of('pyright'))
   eq(vim.uv.fs_realpath(dir), root_of('ruff'))
 end)
 

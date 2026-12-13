@@ -179,21 +179,12 @@ end
 
 --- An LSP `root_dir` function that activates a config only when `executable`
 --- is installed in the buffer's project environment.
---- @param executable string|fun(env: aaron.ProjectEnv): boolean
+--- @param executable string
 --- @return fun(bufnr: integer, on_dir: fun(root?: string))
 function M.lsp_root(executable)
   return function(bufnr, on_dir)
     local env = M.env(bufnr)
-    if not env then
-      return
-    end
-    local ok
-    if type(executable) == 'function' then
-      ok = executable(env)
-    else
-      ok = M.exe(env, executable) ~= nil
-    end
-    if ok then
+    if env and M.exe(env, executable) then
       on_dir(env.root)
     end
   end

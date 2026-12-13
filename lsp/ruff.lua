@@ -1,5 +1,5 @@
 -- ruff's language server (lint + format), from the project environment only
--- (`uv add --dev ruff`). Runs alongside whichever type checker is installed.
+-- (`uv add --dev ruff`). Runs alongside pyright.
 local project = require('aaron.project')
 
 ---@type vim.lsp.Config
@@ -8,7 +8,7 @@ return {
   filetypes = { 'python' },
   root_dir = project.lsp_root('ruff'),
   on_attach = function(client)
-    -- Leave hover to the type checker.
+    -- Leave hover to pyright.
     client.server_capabilities.hoverProvider = false
   end,
 }

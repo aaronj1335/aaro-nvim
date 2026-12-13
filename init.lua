@@ -113,9 +113,7 @@ vim.diagnostic.config({ virtual_text = true, severity_sort = true })
 vim.lsp.enable({
   'beancount',
   'beancount_outline',
-  'basedpyright',
   'pyright',
-  'ty',
   'ruff',
 })
 
