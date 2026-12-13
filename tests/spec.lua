@@ -162,6 +162,77 @@ test('startup: no errors, plugins installed at the locked revisions', function()
   ok(vim.fn.exists(':DapContinue') == 0, 'nvim-dap is loaded at startup')
 end)
 
+test('plugin update check: headless startup neither checks nor prompts', function()
+  ok(not vim.uv.fs_stat(require('aaron.pack_check').stamp_file()), 'stamp written without a UI')
+end)
+
+test('plugin update check: monthly, prompts only when a remote moved', function()
+  local check = require('aaron.pack_check')
+  local stamp = tmp .. '/pack-check/stamp'
+  local plugins = {
+    { spec = { name = 'a', src = 'https://x/a' }, rev = 'aaa' },
+    { spec = { name = 'b', src = 'https://x/b' }, rev = 'bbb' },
+    { spec = { name = 'pinned', src = 'https://x/p', version = 'v1' }, rev = 'ppp' },
+  }
+  local asked, updated, queried
+  local function run(now, heads, answer)
+    asked, updated, queried = nil, nil, nil
+    return check.run({
+      now = now,
+      stamp = stamp,
+      plugins = plugins,
+      remote_heads = function(srcs)
+        queried = srcs
+        return heads
+      end,
+      confirm = function(names)
+        asked = names
+        return answer
+      end,
+      update = function(names)
+        updated = names
+      end,
+    })
+  end
+
+  -- No network: nothing recorded, so the next start tries again.
+  eq(nil, run(1000, {}, true))
+  eq({ 'https://x/a', 'https://x/b' }, queried, 'pinned plugins are not queried')
+  ok(not vim.uv.fs_stat(stamp), 'stamp written without network')
+
+  -- Up to date: no prompt, but the month starts.
+  eq({}, run(1000, { ['https://x/a'] = 'aaa', ['https://x/b'] = 'bbb' }, true))
+  eq(nil, asked)
+  eq(nil, run(1000 + check.interval - 1, { ['https://x/a'] = 'new' }, true))
+  eq(nil, queried, 'checked again within a month')
+
+  -- A month later b moved: asked, and No continues without updating.
+  local later = 1000 + check.interval
+  eq({ 'b' }, run(later, { ['https://x/a'] = 'aaa', ['https://x/b'] = 'new' }, false))
+  eq({ 'b' }, asked)
+  eq(nil, updated)
+  eq(nil, run(later + 1, { ['https://x/b'] = 'new' }, true), 'asked again right after No')
+
+  -- Yes opens vim.pack.update for just those plugins.
+  eq({ 'a', 'b' }, run(later + check.interval, { ['https://x/a'] = 'n1', ['https://x/b'] = 'n2' }, true))
+  eq({ 'a', 'b' }, updated)
+end)
+
+test('plugin update check: reads HEAD with git ls-remote; bad remotes are missing', function()
+  local origin = tmp .. '/pack-check-origin'
+  vim.fn.mkdir(origin, 'p')
+  local function git(...)
+    local res = vim.system({ 'git', '-C', origin, ... }, { text = true }):wait()
+    eq(0, res.code, table.concat({ ... }, ' ') .. ': ' .. res.stderr)
+    return vim.trim(res.stdout)
+  end
+  git('init', '-q')
+  git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'x')
+  local head = git('rev-parse', 'HEAD')
+  local missing = tmp .. '/pack-check-missing'
+  eq({ [origin] = head }, require('aaron.pack_check').remote_heads({ origin, missing }, 5000))
+end)
+
 test('options carried over from vimrc and VS Code', function()
   ok(vim.o.ignorecase and vim.o.smartcase, 'ignorecase/smartcase')
   eq({ true, 2, 3 }, { vim.o.expandtab, vim.o.shiftwidth, vim.o.scrolloff })

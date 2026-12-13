@@ -34,8 +34,14 @@ fi
 echo '== python/test_beancalc.py'
 python3 -m unittest discover -s "$repo/python"
 
+stamp="$XDG_STATE_HOME/nvim/pack-update-check"
+rm -f "$stamp"
 echo '== tests/spec.lua'
 nvim -u "$repo/init.lua" -l "$repo/tests/spec.lua"
 
+# The TUI would otherwise run the monthly plugin check, whose prompt takes the
+# keys the test types.
+mkdir -p "$(dirname "$stamp")"
+date +%s > "$stamp"
 echo '== tests/pty_test.py'
 python3 "$repo/tests/pty_test.py"
