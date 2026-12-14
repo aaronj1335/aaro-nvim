@@ -10,7 +10,9 @@ if vim.fn.has('nvim-0.12') == 0 then
   return
 end
 
-vim.g.mapleader = ','
+-- VSCodeVim's leader. It replaces built-in g commands that share a second
+-- key with a leader mapping (gc, gd, ge, gp, gh, ...).
+vim.g.mapleader = 'g'
 vim.g.maplocalleader = ','
 
 -- Options --------------------------------------------------------------------
@@ -64,6 +66,8 @@ map('n', '<leader>b', '<C-^>', { desc = 'Alternate buffer' })
 map('x', '<leader>y', '"+y', { desc = 'Yank selection to clipboard' })
 map('n', '<leader>y', '"+yy', { desc = 'Yank line to clipboard' })
 map('n', '<leader>e', '<Cmd>Lexplore<CR>', { desc = 'Toggle file tree' })
+-- VS Code's hover: the full message, which virtual text cuts to one line.
+map('n', '<leader>h', vim.diagnostic.open_float, { desc = 'Show diagnostics under the cursor' })
 map('i', '<Tab>', function()
   return vim.fn.pumvisible() == 1 and '<C-n>' or '<Tab>'
 end, { expr = true, desc = 'Next completion item' })
