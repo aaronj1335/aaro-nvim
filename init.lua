@@ -29,6 +29,10 @@ o.scrolloff = 3
 o.undofile = true
 o.equalalways = false
 
+-- Always reserve the sign column, so text doesn't shift sideways as
+-- diagnostic signs come and go (e.g. entering and leaving insert mode).
+o.signcolumn = 'yes'
+
 -- VS Code's renderWhitespace: trailing.
 o.number = false
 o.list = true
