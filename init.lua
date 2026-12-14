@@ -266,6 +266,8 @@ autocmd({ 'InsertLeave', 'TextChanged' }, {
 
 autocmd('FocusLost', { desc = 'Autosave', callback = autosave_all })
 
+require('aaron.session').setup()
+
 -- Last, so a trusted directory's `.nvim/` can override any of the above
 -- before files from the command line are opened.
 require('aaron.trust').setup()

@@ -793,6 +793,46 @@ test('trust: only the directory nvim starts in, only at startup', function()
   end)
 end)
 
+-- Sessions -------------------------------------------------------------------
+
+test('session: a project started without files reopens its tabs', function()
+  local dir = project('session')
+  local plain = vim.fs.joinpath(tmp, 'session-plain')
+  vim.fn.mkdir(plain, 'p')
+  local file = require('aaron.session').file(vim.uv.fs_realpath(dir))
+  vim.fn.delete(file)
+
+  --- Start nvim in `cwd`, run `cmd` once the session is restored and quit;
+  --- returns the files shown in its tabs.
+  local function start_in(cwd, args, cmd)
+    local argv = { vim.v.progpath, '--headless', '-u', repo .. '/init.lua' }
+    vim.list_extend(argv, args)
+    -- -c runs before VimEnter, when the session is restored.
+    vim.list_extend(argv, {
+      '-c',
+      'autocmd VimEnter * ++once ++nested ' .. (cmd and cmd .. ' | ' or '') .. 'lua _G.report()',
+      '-c',
+      [[lua function _G.report()
+        io.stdout:write(table.concat(vim.tbl_map(function(t)
+          return vim.fs.basename(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(vim.api.nvim_tabpage_get_win(t))))
+        end, vim.api.nvim_list_tabpages()), ' '))
+        vim.cmd('qa!')
+      end]],
+    })
+    return vim.system(argv, { cwd = cwd, text = true }):wait(30000).stdout
+  end
+
+  eq('notes.md main.beancount', start_in(dir, {}, 'edit notes.md | tabedit main.beancount'))
+  ok(vim.uv.fs_stat(file), 'saved on exit')
+  eq('broken.beancount', start_in(dir, { 'broken.beancount' }), 'files on the command line win')
+  eq('notes.md main.beancount', start_in(dir, {}), 'restored, and not overwritten by the run with a file')
+  eq('main.beancount', start_in(dir, {}, 'tabclose 1'))
+  eq('main.beancount', start_in(dir, {}))
+  eq('', start_in(plain, {}), 'not a project')
+  eq(nil, vim.uv.fs_stat(require('aaron.session').file(vim.uv.fs_realpath(plain))))
+  vim.fn.delete(file)
+end)
+
 -- Markdown -------------------------------------------------------------------
 
 test('markdown: spell, built-in gO, :MarkdownPreview only with pandoc', function()
