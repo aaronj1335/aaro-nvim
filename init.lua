@@ -69,6 +69,9 @@ map({ 'n', 'x' }, 'k', 'gk')
 map('n', '<leader>b', '<C-^>', { desc = 'Alternate buffer' })
 map('x', '<leader>y', '"+y', { desc = 'Yank selection to clipboard' })
 map('n', '<leader>y', '"+yy', { desc = 'Yank line to clipboard' })
+-- Also on ,y, from the Vim config whose leader was comma.
+map('x', ',y', '"+y', { desc = 'Yank selection to clipboard' })
+map('n', ',y', '"+yy', { desc = 'Yank line to clipboard' })
 map('n', '<leader>e', '<Cmd>Lexplore<CR>', { desc = 'Toggle file tree' })
 -- VS Code's hover: the full message, which virtual text cuts to one line.
 map('n', '<leader>h', vim.diagnostic.open_float, { desc = 'Show diagnostics under the cursor' })

@@ -257,6 +257,10 @@ test('keymaps: Cmd-P, Cmd-Shift-P and their leader fallbacks', function()
   eq(vim.keycode('<C-r>'), vim.keycode(vim.fn.maparg('U', 'n')), 'U')
   eq(vim.keycode('<C-^>'), vim.keycode(vim.fn.maparg('<leader>b', 'n')), '<leader>b')
   eq('gj', vim.fn.maparg('j', 'n'))
+  for _, lhs in ipairs({ '<leader>y', ',y' }) do
+    eq('"+yy', vim.fn.maparg(lhs, 'n'), lhs)
+    eq('"+y', vim.fn.maparg(lhs, 'x'), lhs)
+  end
 end)
 
 test('quick open: fzf-lua with fzf, fuzzy :find without it', function()
