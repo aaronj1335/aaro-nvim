@@ -146,7 +146,7 @@ local K = vim.lsp.protocol.SymbolKind
 
 test('startup: no errors, plugins installed at the locked revisions', function()
   eq('', vim.v.errmsg, 'v:errmsg after startup')
-  eq(',', vim.g.mapleader)
+  eq('g', vim.g.mapleader)
   eq('nordfox', vim.g.colors_name)
 
   local lock = vim.json.decode(table.concat(vim.fn.readfile(repo .. '/nvim-pack-lock.json'), '\n'))
@@ -250,6 +250,7 @@ test('keymaps: Cmd-P, Cmd-Shift-P and their leader fallbacks', function()
     ['<D-P>'] = 'Command palette',
     ['<leader>P'] = 'Command palette',
     ['<leader>e'] = 'Toggle file tree',
+    ['<leader>h'] = 'Show diagnostics under the cursor',
   }) do
     eq(desc, vim.fn.maparg(lhs, 'n', false, true).desc, lhs)
   end
@@ -279,7 +280,7 @@ test('palette: formats rows as title + key', function()
   eq('Find files', palette.format({ title = 'Find files', key = '' }, 10))
   local t = titles(0)
   eq('', t['Find files'])
-  eq(',e', t['Toggle file tree'])
+  eq('ge', t['Toggle file tree'])
 end)
 
 -- Beancount: outline ---------------------------------------------------------
@@ -444,8 +445,9 @@ test('beancount: no commands and no server without beancount in the project', fu
   local buf = vim.api.nvim_get_current_buf()
   eq(0, vim.fn.exists(':BeanCalc'))
   eq(0, vim.fn.exists(':BeanDoctor'))
-  eq('', vim.fn.maparg('<leader>c', 'n'))
-  eq('', vim.fn.maparg('<leader>d', 'n'))
+  -- Built-in gc (comment) shares the key, so look for a buffer-local mapping.
+  eq(0, vim.fn.maparg('<leader>c', 'n', false, true).buffer or 0)
+  eq(0, vim.fn.maparg('<leader>d', 'n', false, true).buffer or 0)
   ok(vim.fn.maparg('gO', 'n') ~= '', 'the outline needs nothing')
   vim.wait(200)
   eq(0, #vim.lsp.get_clients({ bufnr = buf, name = 'beancount' }))
@@ -465,13 +467,13 @@ test('beancount: commands appear when the project venv has beancount', function(
   eq(2, vim.fn.exists(':BeanDoctor'))
   eq('<Cmd>BeanCalc<CR>', vim.fn.maparg('<leader>c', 'n'))
   local t = titles(buf)
-  eq(',c', t['Beancount: calculate line, copy result'])
-  eq(',d', t['Beancount: bean-doctor context'])
+  eq('gc', t['Beancount: calculate line, copy result'])
+  eq('gd', t['Beancount: bean-doctor context'])
   -- The venv has beancount but not beancount-lsp, so no server starts.
   vim.wait(200)
   eq(0, #vim.lsp.get_clients({ bufnr = buf, name = 'beancount' }))
 
-  ok(#buf_local(buf) >= 6, 'gO, ,c, ,d (n and x), :BeanCalc, :BeanDoctor')
+  ok(#buf_local(buf) >= 6, 'gO, gc, gd (n and x), :BeanCalc, :BeanDoctor')
   vim.bo.filetype = 'text'
   eq({}, buf_local(buf), 'b:undo_ftplugin removes every map and command')
   eq('0', vim.wo.foldexpr)
@@ -777,7 +779,7 @@ test('markdown: spell, built-in gO, :MarkdownPreview only with pandoc', function
     return
   end
   eq(2, vim.fn.exists(':MarkdownPreview'))
-  eq(',m', titles(0)['Markdown: preview in browser (pandoc)'])
+  eq('gm', titles(0)['Markdown: preview in browser (pandoc)'])
   local opened
   local orig = vim.ui.open
   vim.ui.open = function(path)
