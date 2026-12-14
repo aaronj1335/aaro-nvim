@@ -514,6 +514,28 @@ test('beancount: the server comes only from the project venv, never PATH', funct
   assert(okay, err)
 end)
 
+test('beancount: the server\'s own balance check is not shown', function()
+  local handler = vim.lsp.config.beancount.handlers['textDocument/publishDiagnostics']
+  local real = vim.lsp.diagnostic.on_publish_diagnostics
+  local seen
+  vim.lsp.diagnostic.on_publish_diagnostics = function(_, result)
+    seen = result.diagnostics
+  end
+  local ok_call, call_err = pcall(handler, nil, {
+    uri = 'file:///x.beancount',
+    diagnostics = {
+      { source = 'beancount (inference)', message = 'Transaction does not balance: (13.698 GOOG)' },
+      { source = 'beancount (parser)', message = 'syntax error' },
+      { source = 'beancount (pyo3)', message = 'Invalid reference to unknown account' },
+    },
+  }, { method = 'textDocument/publishDiagnostics', client_id = 1 })
+  vim.lsp.diagnostic.on_publish_diagnostics = real
+  ok(ok_call, call_err)
+  eq({ 'beancount (parser)', 'beancount (pyo3)' }, vim.tbl_map(function(d)
+    return d.source
+  end, seen))
+end)
+
 test('beancount: :BeanCalc rewrites the line and copies the result', function()
   vim.cmd.edit(stub_dir .. '/main.beancount')
   local reg = vim.fn.has('clipboard') == 1 and '+' or '"'
@@ -871,6 +893,41 @@ else
       return d.message
     end, vim.diagnostic.get(buf))
     ok(table.concat(messages, '\n'):find('Expenses:Food', 1, true), vim.inspect(messages))
+  end)
+
+  test('beancount LSP: no balance errors for trades balanced at cost', function()
+    -- Its own project, so the server checks this file and not broken.beancount.
+    local dir = project('real-trades')
+    assert(vim.uv.fs_symlink(tools, dir .. '/.venv'))
+    trust(dir)
+    local file = dir .. '/trades.beancount'
+    vim.fn.writefile({
+      '2026-01-01 open Assets:Broker',
+      '2026-01-01 open Assets:Cash',
+      '2026-01-01 open Expenses:Food',
+      '',
+      '2026-01-02 * "Buy"',
+      '  Assets:Broker   13.698 GOOG {100.00 USD}',
+      '  Assets:Cash    -1369.80 USD',
+      '',
+      '2026-01-03 * "Lunch"',
+      '  Assets:Cash  -10 USD',
+      '  Expenses:Food  10 USD',
+      '  Expenses:Missing  1 USD',
+    }, file)
+    vim.cmd.edit(file)
+    local buf = vim.api.nvim_get_current_buf()
+    wait_for(function()
+      return #vim.diagnostic.get(buf) > 0
+    end, 30000, 'diagnostics')
+    -- Beancount's own errors still show; the "Lunch" one proves the server ran.
+    local messages = vim.tbl_map(function(d)
+      return ('%d %s: %s'):format(d.lnum + 1, d.source, d.message)
+    end, vim.diagnostic.get(buf))
+    local all = table.concat(messages, '\n')
+    ok(all:find('Expenses:Missing', 1, true), all)
+    ok(not all:find('GOOG', 1, true), all)
+    ok(not all:find('inference', 1, true), all)
   end)
 
   test('beancount LSP: semantic tokens are highlighted', function()
