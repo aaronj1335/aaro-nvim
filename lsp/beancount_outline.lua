@@ -1,9 +1,6 @@
--- In-process "server" that provides the `*`-header outline of a ledger as
--- document symbols (see lua/aaron/beancount/outline.lua). No external
--- dependencies, so it attaches to every beancount buffer. Without a root, one
--- client is shared by all ledgers.
-
----@type vim.lsp.Config
+-- In-process server: a ledger's `*` headers as document symbols
+-- (lua/aaron/beancount/outline.lua). Without a root_dir, all ledgers share one
+-- client.
 return {
   cmd = function(dispatchers)
     return require('aaron.beancount.outline').server(dispatchers)

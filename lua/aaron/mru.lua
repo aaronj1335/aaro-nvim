@@ -1,15 +1,7 @@
---- Most-recently-used ordering, shared by Quick Open and the command palette.
-
 local M = {}
 
---- Splits `items` into the ones named in `recent`, in `recent`'s order, and
---- the rest, in their own order. Linear: no sorting.
---- @generic T
---- @param items T[]
---- @param recent string[] Keys, most recent first.
---- @param key? fun(item: T): string Defaults to the item itself.
---- @return T[] front
---- @return T[] rest
+-- The `items` named in `recent` (by `key(item)`, else the item itself), in
+-- `recent`'s order, and the rest in their own order. Linear: no sorting.
 function M.partition(items, recent, key)
   local rank = {}
   for i, k in ipairs(recent) do
@@ -33,11 +25,6 @@ function M.partition(items, recent, key)
   return front, rest
 end
 
---- `recent` with `k` moved (or added) to the front, at most `max` long.
---- @param recent string[]
---- @param k string
---- @param max integer
---- @return string[]
 function M.touch(recent, k, max)
   local out = { k }
   for _, r in ipairs(recent) do

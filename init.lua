@@ -1,9 +1,5 @@
--- Neovim config (Neovim >= 0.12). See README.md.
---
--- Nothing here installs tools. Features that need one are enabled only when
--- it's present: language tools (beancount, debugpy, Python language servers)
--- must be installed in the current project's virtualenv
--- (lua/aaron/project.lua); `fzf` and `pandoc` are used when they're on PATH.
+-- See README.md. Nothing here installs tools: a feature whose tool is missing
+-- (from the project's virtualenv, or fzf/pandoc from PATH) is left out.
 
 if vim.fn.has('nvim-0.12') == 0 then
   vim.api.nvim_echo({ { 'This config needs Neovim 0.12 or newer.', 'ErrorMsg' } }, true, {})
@@ -34,7 +30,6 @@ o.equalalways = false
 o.signcolumn = 'yes'
 
 -- VS Code's renderWhitespace: trailing.
-o.number = false
 o.list = true
 o.listchars = 'tab:▸ ,trail:·'
 
@@ -44,9 +39,9 @@ o.mousescroll = 'ver:1,hor:2'
 o.smoothscroll = true
 
 -- Security: no modelines. Directory config runs from `.nvim/` only for
--- directories in trusted_directories.txt (lua/aaron/trust.lua), not via 'exrc'.
+-- directories in trusted_directories.txt (lua/aaron/trust.lua), not via 'exrc'
+-- (off by default).
 o.modeline = false
-o.exrc = false
 
 -- Completion: popup as you type from buffer words (and LSP, see LspAttach),
 -- nothing inserted until you pick an item (<Tab>/<S-Tab>, <C-y> to accept).
@@ -75,15 +70,14 @@ map('n', ',y', '"+yy', { desc = 'Yank line to clipboard' })
 map('n', '<leader>e', '<Cmd>Lexplore<CR>', { desc = 'Toggle file tree' })
 -- Open files are tabs in the tab bar (lua/aaron/editors.lua), so gt/gT walk
 -- them instead of tab pages.
+local editors = require('aaron.editors')
 map('n', 'gt', function()
-  require('aaron.editors').cycle(vim.v.count1)
+  editors.cycle(vim.v.count1)
 end, { desc = 'Next editor tab' })
 map('n', 'gT', function()
-  require('aaron.editors').cycle(-vim.v.count1)
+  editors.cycle(-vim.v.count1)
 end, { desc = 'Previous editor tab' })
-map('n', '<leader>w', function()
-  require('aaron.editors').close()
-end, { desc = 'Close editor tab' })
+map('n', '<leader>w', editors.close, { desc = 'Close editor tab' })
 -- VS Code's hover: the full message, which virtual text cuts to one line.
 map('n', '<leader>h', vim.diagnostic.open_float, { desc = 'Show diagnostics under the cursor' })
 map('i', '<Tab>', function()
@@ -107,30 +101,25 @@ end
 map('n', '<D-p>', quick_open, { desc = 'Quick open' })
 map('n', '<leader>p', quick_open, { desc = 'Quick open' })
 map('n', '<D-S-p>', palette, { desc = 'Command palette' })
-map('n', '<D-P>', palette, { desc = 'Command palette' })
 map('n', '<leader>P', palette, { desc = 'Command palette' })
 
 -- Plugins --------------------------------------------------------------------
 -- Pinned by nvim-pack-lock.json (commit it). None of them builds native code.
 
-local gh = function(repo)
-  return 'https://github.com/' .. repo
-end
-
 vim.pack.add({
-  gh('ibhagwan/fzf-lua'),
-  gh('EdenEast/nightfox.nvim'),
-  gh('tpope/vim-surround'),
-  gh('tpope/vim-repeat'),
+  'https://github.com/ibhagwan/fzf-lua',
+  'https://github.com/EdenEast/nightfox.nvim',
+  'https://github.com/tpope/vim-surround',
+  'https://github.com/tpope/vim-repeat',
 })
 -- Installed and pinned like the others, but only loaded when a debug session
 -- starts in a project that has debugpy (lua/aaron/dap.lua).
-vim.pack.add({ gh('mfussenegger/nvim-dap') }, { load = function() end })
+vim.pack.add({ 'https://github.com/mfussenegger/nvim-dap' }, { load = function() end })
 require('aaron.pack_check').setup()
 
 pcall(vim.cmd.colorscheme, 'nordfox')
 require('aaron.quickopen').setup()
-require('aaron.editors').setup()
+editors.setup()
 
 -- LSP and diagnostics ----------------------------------------------------------
 
@@ -165,7 +154,6 @@ autocmd('LspAttach', {
       end
     end
     if client:supports_method('textDocument/inlayHint', ev.buf) then
-      -- e.g. the implied balancing amount of a beancount transaction
       vim.lsp.inlay_hint.enable(true, { bufnr = ev.buf })
     end
   end,
@@ -176,17 +164,13 @@ autocmd('LspAttach', {
 autocmd('BufReadPost', {
   desc = 'Restore the last cursor position',
   callback = function(ev)
+    -- No 'filetype' yet: detection's BufReadPost is defined after this one.
     autocmd('BufWinEnter', {
       buffer = ev.buf,
       once = true,
       callback = function()
-        local ft = vim.bo[ev.buf].filetype
-        if ft == 'gitcommit' or ft == 'gitrebase' or ft == 'jj' then
-          return
-        end
-        local mark = vim.api.nvim_buf_get_mark(ev.buf, '"')
-        if mark[1] > 1 and mark[1] <= vim.api.nvim_buf_line_count(ev.buf) then
-          pcall(vim.api.nvim_win_set_cursor, 0, mark)
+        if not vim.tbl_contains({ 'gitcommit', 'gitrebase', 'jj' }, vim.bo[ev.buf].filetype) then
+          vim.cmd('silent! normal! g`"')
         end
       end,
     })
@@ -196,34 +180,27 @@ autocmd('BufReadPost', {
 autocmd('FileType', {
   pattern = 'gitcommit',
   desc = 'Spell-check commit messages',
-  callback = function()
-    vim.opt_local.spell = true
-  end,
+  command = 'setlocal spell',
 })
+
+local autosaving = false
 
 autocmd('BufWritePre', {
   desc = 'Trim trailing whitespace (not in markdown or diffs)',
   callback = function(ev)
-    local buf = ev.buf
-    local bo = vim.bo[buf]
+    local bo = vim.bo[ev.buf]
     if bo.filetype == 'markdown' or bo.filetype == 'diff' or bo.binary or not bo.modifiable then
-      return
-    end
-    if vim.b[buf].keep_whitespace then
       return
     end
     -- An autosave leaves the cursor's line alone, so a space you just typed
     -- before pressing <Esc> is still there when you continue.
-    local skip = vim.b[buf].autosaving and vim.api.nvim_win_get_cursor(0)[1] or nil
-    local joined = false
-    for i, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
-      local trimmed = line:gsub('[ \t]+$', '')
-      if trimmed ~= line and i ~= skip then
-        if not joined then
-          joined = pcall(vim.cmd.undojoin) or true
-        end
-        vim.api.nvim_buf_set_lines(buf, i - 1, i, false, { trimmed })
-      end
+    local pattern = (autosaving and [[\%(\%<.l\|\%>.l\)]] or '') .. [[\s\+$]]
+    if vim.fn.search(pattern, 'nw') > 0 then
+      local view = vim.fn.winsaveview()
+      -- The trim joins your last change's undo step (undojoin) and leaves '.
+      -- and g; on that change (keepjumps).
+      vim.cmd('silent! undojoin | silent keepjumps keeppatterns %s/' .. pattern .. '//e')
+      vim.fn.winrestview(view)
     end
   end,
 })
@@ -232,7 +209,7 @@ autocmd('BufWritePost', {
   desc = 'Make files that start with #!…/bin/ executable',
   callback = function(ev)
     local first = vim.api.nvim_buf_get_lines(ev.buf, 0, 1, false)[1] or ''
-    if first:match('^#!') and first:find('/bin/', 1, true) and not vim.uv.fs_access(ev.match, 'X') then
+    if first:match('^#!.*/bin/') and not vim.uv.fs_access(ev.match, 'X') then
       vim.system({ 'chmod', '+x', ev.match })
     end
   end,
@@ -240,49 +217,48 @@ autocmd('BufWritePost', {
 
 -- Autosave, like VS Code's files.autoSave: a second after you stop changing
 -- text in normal mode or leave insert mode, and right away when Neovim loses
--- focus. Only real, named, modifiable files.
+-- focus.
 local autosave_timer = assert(vim.uv.new_timer())
 
-local function autosave(buf)
-  if not vim.api.nvim_buf_is_valid(buf) then
-    return
-  end
-  local bo = vim.bo[buf]
-  local name = vim.api.nvim_buf_get_name(buf)
-  if bo.buftype ~= '' or not bo.modified or not bo.modifiable or bo.readonly or name == '' then
-    return
-  end
-  if not vim.uv.fs_stat(vim.fs.dirname(name)) then
-    return
-  end
-  if buf == vim.api.nvim_get_current_buf() and vim.fn.mode():match('^[iR]') then
-    return -- typing; InsertLeave saves it
-  end
-  vim.b[buf].autosaving = true
-  vim.api.nvim_buf_call(buf, function()
-    vim.cmd('silent! lockmarks update')
-  end)
-  vim.b[buf].autosaving = nil
-end
-
-local function autosave_all()
+local function autosave()
   for _, buf in ipairs(vim.api.nvim_list_bufs()) do
-    autosave(buf)
+    local bo = vim.bo[buf]
+    -- Autocommands of an earlier write may have wiped it.
+    local name = vim.api.nvim_buf_is_valid(buf) and vim.api.nvim_buf_get_name(buf) or ''
+    if
+      name ~= ''
+      -- Not 'acwrite' buffers such as vim.pack.update()'s review, whose
+      -- :write does more than save.
+      and bo.buftype == ''
+      and bo.modified
+      and bo.modifiable
+      and not bo.readonly
+      and vim.uv.fs_stat(vim.fs.dirname(name))
+      -- Still typing: InsertLeave saves it.
+      and not (buf == vim.api.nvim_get_current_buf() and vim.fn.mode():match('^[iR]'))
+    then
+      autosaving = true
+      -- lockmarks: the write doesn't move '[ and '] (say, off the text you
+      -- just pasted).
+      vim.api.nvim_buf_call(buf, function()
+        vim.cmd('silent! lockmarks update')
+      end)
+      autosaving = false
+    end
   end
 end
 
 autocmd({ 'InsertLeave', 'TextChanged' }, {
   desc = 'Autosave after a second',
   callback = function()
-    autosave_timer:stop()
-    autosave_timer:start(1000, 0, vim.schedule_wrap(autosave_all))
+    autosave_timer:start(1000, 0, vim.schedule_wrap(autosave))
   end,
 })
 
-autocmd('FocusLost', { desc = 'Autosave', callback = autosave_all })
+autocmd('FocusLost', { desc = 'Autosave', callback = autosave })
 
 require('aaron.session').setup()
 
 -- Last, so a trusted directory's `.nvim/` can override any of the above
--- before files from the command line are opened.
-require('aaron.trust').setup()
+-- before files from the command line are opened. A later :cd loads nothing.
+require('aaron.trust').load(vim.fn.getcwd())

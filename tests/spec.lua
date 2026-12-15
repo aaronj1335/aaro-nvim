@@ -123,7 +123,7 @@ end
 local function titles(buf)
   local out = {}
   for _, item in ipairs(require('aaron.palette').items(buf)) do
-    out[item.title] = item.key
+    out[item.title] = item.key or ''
   end
   return out
 end
@@ -276,7 +276,7 @@ test('quick open: fzf-lua with fzf, fuzzy :find without it', function()
     ok(require('fzf-lua.providers.ui_select').is_registered(), 'fzf-lua is the vim.ui.select UI')
   else
     eq(false, qo.has_fzf())
-    eq('v:lua.AaronFind', vim.o.findfunc)
+    eq("v:lua.require'aaron.quickopen'.find", vim.o.findfunc)
   end
   -- The fallback finder works either way; cwd is this repository.
   local matches = qo.find('palua')
@@ -327,10 +327,12 @@ test('quick open: recently opened files come first', function()
     return
   end
   -- What fzf-lua runs for Quick Open with rg, and how fzf ranks it.
-  local opts = qo.fzf_file_opts()
-  for _, key in ipairs({ 'rg_opts', 'fd_opts' }) do
-    ok(opts[key]:find('--no-require-git', 1, true), key)
-  end
+  local fzf = package.loaded['fzf-lua']
+  package.loaded['fzf-lua'] = { global = function() end }
+  local okay, err = pcall(qo.open)
+  package.loaded['fzf-lua'] = fzf
+  assert(okay, err)
+  local opts = require('fzf-lua.config').globals.global
   local list = vim.system({ 'sh', '-c', 'rg ' .. opts.rg_opts }, { text = true }):wait()
   eq(0, list.code, list.stderr)
   local lines = vim.split(list.stdout, '\n', { trimempty = true })
@@ -416,6 +418,12 @@ test('editor tabs: open files in the tab bar, same names told apart', function()
   vim.bo.modified = true
   ok(tab_bar():find('notes.md ●', 1, true), 'unsaved changes are marked')
   vim.bo.modified = false
+  -- The tab bar calls its click handler from Vimscript, the way nvim_eval does.
+  local click = require('aaron.editors').tabline():match('%%%d+@([^@]+)@')
+  vim.api.nvim_eval(('%s(%d, 1, "l", "    ")'):format(click, bufs[1]))
+  eq(bufs[1], vim.api.nvim_get_current_buf(), 'a click shows the file')
+  vim.api.nvim_eval(('%s(%d, 1, "m", "    ")'):format(click, bufs[2]))
+  eq(' x.py  notes.md ', tab_bar(), 'a middle click closes the file')
   vim.cmd('tabnew')
   ok(tab_bar():find('tab 2/2', 1, true), 'tab pages are counted')
 end)
@@ -485,7 +493,7 @@ end)
 test('palette: formats rows as title + key', function()
   local palette = require('aaron.palette')
   eq('Abc         ,c', palette.format({ title = 'Abc', key = ',c' }, 10))
-  eq('Find files', palette.format({ title = 'Find files', key = '' }, 10))
+  eq('Find files', palette.format({ title = 'Find files' }, 10))
   local t = titles(0)
   eq('', t['Find files'])
   eq('ge', t['Toggle file tree'])

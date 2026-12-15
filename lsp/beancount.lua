@@ -1,24 +1,14 @@
--- Beancount language server: diagnostics, completion, semantic-token
--- highlighting (the only beancount highlighting in this config).
---
--- Besides syntax errors, diagnostics come only from Beancount run on the saved
--- ledger, so they change when you write the file.
---
--- Runs `beancount-lsp` from the ledger's project virtualenv
--- (`uv add --dev beancount-lsp`), and only from there: if the project doesn't
--- have it, no server starts. Nothing on PATH is ever used.
---
--- The main ledger file comes from `vim.g.beancount_main` (set it in the ledger
--- repository's `.nvim/init.lua`; relative paths are resolved against the
--- project root), else the file that started the server.
+-- beancount-lsp: diagnostics, completion and semantic tokens (the only
+-- beancount highlighting here). Besides syntax errors, its diagnostics come
+-- from Beancount run on the saved ledger, so they change when you write.
 
 local project = require('aaron.project')
 
---- Files that started a server, by project root (the main-file default above).
---- @type table<string,string>
+-- By project root, the file that started its server: the main file unless
+-- vim.g.beancount_main says otherwise. Kept from root_dir because the client
+-- starts in a later event-loop turn, when another buffer may be current.
 local opened_from = {}
 
----@type vim.lsp.Config
 return {
   filetypes = { 'beancount' },
 

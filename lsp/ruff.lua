@@ -1,8 +1,5 @@
--- ruff's language server (lint + format), from the project environment only
--- (`uv add --dev ruff`). Runs alongside pyright.
 local project = require('aaron.project')
 
----@type vim.lsp.Config
 return {
   cmd = project.lsp_cmd('ruff', { 'server' }),
   filetypes = { 'python' },

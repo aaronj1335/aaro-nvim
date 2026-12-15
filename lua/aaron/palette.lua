@@ -1,57 +1,33 @@
---- Cmd-Shift-P command palette.
----
---- Lists every normal-mode keymap and Lua user command that has a description
---- (buffer-local ones first, so e.g. beancount actions only show up in
---- ledgers), plus a few curated actions. Rows look like `Title   <key>`, are
---- picked with vim.ui.select (fzf-lua when available), and run on <CR>.
----
---- Like VS Code's "recently used", the commands you ran last are listed
---- first, also in later sessions.
+-- Cmd-Shift-P command palette: every normal-mode keymap and Lua user command
+-- that has a description (buffer-local ones first), plus a few curated
+-- actions. Like VS Code, the commands you ran last come first, also in later
+-- sessions.
 
 local M = {}
 
---- Titles of the commands run last, most recent first. 'shada' saves
---- all-caps globals (its `!` flag, on by default), which keeps them across
---- sessions.
+-- 'shada' keeps all-caps globals across sessions (its `!` flag, on by default).
 local RECENT = 'AARON_PALETTE_RECENT'
-local MAX_RECENT = 50
 
---- @return string[]
 function M.recent()
-  local recent = vim.g[RECENT]
-  return type(recent) == 'table' and recent or {}
+  return vim.g[RECENT] or {}
 end
 
---- @param title string
 function M.remember(title)
-  vim.g[RECENT] = require('aaron.mru').touch(M.recent(), title, MAX_RECENT)
+  vim.g[RECENT] = require('aaron.mru').touch(M.recent(), title, 50)
 end
 
---- @class aaron.PaletteItem
---- @field title string
---- @field key string Key or command shown next to the title.
---- @field run fun()
-
---- @return aaron.PaletteItem[]
 local function curated()
   local qo = require('aaron.quickopen')
-  local items = {
-    { title = 'Find files', key = '', run = qo.files },
-    { title = 'Search in files', key = '', run = qo.live_grep },
-    { title = 'Open buffers', key = '', run = qo.buffers },
-    { title = 'Go to symbol in buffer', key = '', run = qo.document_symbols },
-    { title = 'Go to symbol in workspace', key = '', run = qo.workspace_symbols },
-    { title = 'Diagnostics list', key = '', run = qo.diagnostics },
-    {
-      title = 'Format document',
-      key = '',
-      run = function()
-        vim.lsp.buf.format()
-      end,
-    },
+  return {
+    { title = 'Find files', run = qo.files },
+    { title = 'Search in files', run = qo.live_grep },
+    { title = 'Open buffers', run = qo.buffers },
+    { title = 'Go to symbol in buffer', run = qo.document_symbols },
+    { title = 'Go to symbol in workspace', run = qo.workspace_symbols },
+    { title = 'Diagnostics list', run = qo.diagnostics },
+    { title = 'Format document', run = vim.lsp.buf.format },
     {
       title = 'Toggle inlay hints',
-      key = '',
       run = function()
         local filter = { bufnr = 0 }
         vim.lsp.inlay_hint.enable(not vim.lsp.inlay_hint.is_enabled(filter), filter)
@@ -59,49 +35,33 @@ local function curated()
     },
     {
       title = 'Toggle spell checking',
-      key = '',
       run = function()
         vim.wo.spell = not vim.wo.spell
       end,
     },
     {
       title = 'Copy file path (relative)',
-      key = '',
       run = function()
         local path = vim.fn.expand('%:.')
-        pcall(vim.fn.setreg, '+', path)
         vim.fn.setreg('"', path)
+        if vim.fn.has('clipboard') == 1 then
+          vim.fn.setreg('+', path)
+        end
         vim.api.nvim_echo({ { 'Copied ' .. path } }, false, {})
       end,
     },
-    {
-      title = 'Update plugins',
-      key = '',
-      run = function()
-        vim.pack.update()
-      end,
-    },
+    { title = 'Update plugins', run = vim.pack.update },
   }
-  return items
 end
 
---- @param lhs string
---- @return boolean
-local function skip_lhs(lhs)
-  return lhs:find('<Plug>', 1, true) ~= nil
-    or lhs:find('<SNR>', 1, true) ~= nil
-    or lhs:find('Mouse>', 1, true) ~= nil
-end
-
---- @param maps vim.api.keyset.get_keymap[]
---- @param out aaron.PaletteItem[]
 local function add_keymaps(maps, out)
   table.sort(maps, function(a, b)
     return (a.desc or '') < (b.desc or '')
   end)
   for _, map in ipairs(maps) do
-    if map.desc and map.desc ~= '' and not skip_lhs(map.lhs) then
-      local keys = map.lhsraw or vim.keycode(map.lhs)
+    local lhs = map.lhs
+    if (map.desc or '') ~= '' and not (lhs:find('<Plug>') or lhs:find('<SNR>') or lhs:find('Mouse>')) then
+      local keys = map.lhsraw or vim.keycode(lhs)
       out[#out + 1] = {
         title = map.desc,
         key = vim.fn.keytrans(keys),
@@ -113,15 +73,10 @@ local function add_keymaps(maps, out)
   end
 end
 
---- @param cmds table<string, vim.api.keyset.command_info>
---- @param out aaron.PaletteItem[]
 local function add_commands(cmds, out)
-  local names = vim.tbl_keys(cmds)
-  table.sort(names)
-  for _, name in ipairs(names) do
-    local cmd = cmds[name]
+  for name, cmd in vim.spairs(cmds) do
     -- For Lua commands, `definition` is the description.
-    if cmd.callback and cmd.definition and cmd.definition ~= '' then
+    if cmd.callback and (cmd.definition or '') ~= '' then
       out[#out + 1] = {
         title = cmd.definition,
         key = ':' .. name,
@@ -137,12 +92,8 @@ local function add_commands(cmds, out)
   end
 end
 
---- All palette items for a buffer, without duplicate titles, recently run
---- ones first.
---- @param buf? integer
---- @return aaron.PaletteItem[]
 function M.items(buf)
-  buf = buf or vim.api.nvim_get_current_buf()
+  buf = buf or 0
   local all = {}
   add_keymaps(vim.api.nvim_buf_get_keymap(buf, 'n'), all)
   add_commands(vim.api.nvim_buf_get_commands(buf, {}), all)
@@ -150,24 +101,23 @@ function M.items(buf)
   add_keymaps(vim.api.nvim_get_keymap('n'), all)
   add_commands(vim.api.nvim_get_commands({ builtin = false }), all)
 
-  local seen, items = {}, {}
-  for _, item in ipairs(all) do
-    if not seen[item.title] then
+  local seen = {}
+  local items = vim
+    .iter(all)
+    :filter(function(item)
+      local first = not seen[item.title]
       seen[item.title] = true
-      items[#items + 1] = item
-    end
-  end
+      return first
+    end)
+    :totable()
   local front, rest = require('aaron.mru').partition(items, M.recent(), function(item)
     return item.title
   end)
   return vim.list_extend(front, rest)
 end
 
---- @param item aaron.PaletteItem
---- @param width integer
---- @return string
 function M.format(item, width)
-  if item.key == '' then
+  if not item.key then
     return item.title
   end
   local pad = math.max(width - vim.api.nvim_strwidth(item.title), 1)
@@ -180,11 +130,10 @@ function M.open()
   for _, item in ipairs(items) do
     width = math.max(width, vim.api.nvim_strwidth(item.title))
   end
-  width = math.min(width, 60)
   vim.ui.select(items, {
     prompt = 'Command palette',
     format_item = function(item)
-      return M.format(item, width)
+      return M.format(item, math.min(width, 60))
     end,
   }, function(item)
     if item then
