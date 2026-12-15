@@ -1,9 +1,11 @@
-"""Cmd-P / Cmd-Shift-P through a real terminal.
+"""Mac shortcuts through a real terminal.
 
-Starts Neovim's TUI in a pseudo-terminal, types the CSI-u escape sequences
-that iTerm2 is configured to send for Cmd-P and Cmd-Shift-P (see README), and
-checks that the <D-p> and <D-S-p>/<D-P> mappings fire. This covers the Neovim
-half of the shortcut; the iTerm2 key mapping itself needs a manual check.
+Starts Neovim's TUI in a pseudo-terminal and types what iTerm2 sends: the
+CSI-u escape sequences it is configured to send for Cmd-P and Cmd-Shift-P (see
+README), checking that the <D-p> and <D-S-p>/<D-P> mappings fire, and Esc-Delete
+for Option-Delete, checking that it deletes a word and stays in insert mode.
+This covers the Neovim half of the shortcuts; the iTerm2 key mappings
+themselves need a manual check.
 
 Run it through tests/run.sh, which sets up throwaway XDG directories.
 Standard library only.
@@ -27,6 +29,13 @@ CASES = [
     ("Cmd-Shift-P", b"\x1b[112;10u", "aaron.palette"),
 ]
 
+# Esc-Delete is what iTerm2 sends by default; the CSI-u form is what it sends
+# with "Report keys using CSI u" on.
+WORD_DELETES = [
+    ("Option-Delete", b"\x1b\x7f"),
+    ("Option-Delete (CSI u)", b"\x1b[127;3u"),
+]
+
 
 def drain(fd, seconds):
     """Read (and discard) terminal output for a while so Neovim never blocks."""
@@ -41,22 +50,40 @@ def drain(fd, seconds):
                 return
 
 
-def fires(sequence, module, marker):
-    stub = f"lua require('{module}').open = function() vim.fn.writefile({{'fired'}}, '{marker}') end"
+def run(args, keys, marker):
+    """Type keys into Neovim and wait up to 5s for it to create marker."""
     pid, fd = pty.fork()
     if pid == 0:
         env = dict(os.environ, TERM="xterm-256color")
-        os.execvpe("nvim", ["nvim", "-u", os.path.join(REPO, "init.lua"), "-c", stub], env)
+        os.execvpe("nvim", ["nvim", "-u", os.path.join(REPO, "init.lua"), *args], env)
     try:
         fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
         drain(fd, 3.0)  # startup; terminal queries go unanswered and time out
-        os.write(fd, sequence)
+        for chunk in keys:
+            os.write(fd, chunk)
+            drain(fd, 0.3)
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline and not os.path.exists(marker):
             drain(fd, 0.1)
         return os.path.exists(marker)
     finally:
         stop(pid, fd)
+
+
+def fires(sequence, module, marker):
+    stub = f"lua require('{module}').open = function() vim.fn.writefile({{'fired'}}, '{marker}') end"
+    return run(["-c", stub], [sequence], marker)
+
+
+def deletes_word(sequence, path):
+    """The text left after typing "foo bar", the sequence, then "baz".
+
+    Had the sequence left insert mode, "baz" would run as normal-mode commands.
+    """
+    if not run([path], [b"ifoo bar", sequence, b"baz", b"\x1b:w\r"], path):
+        return None
+    with open(path) as f:
+        return f.read().rstrip("\n")
 
 
 def stop(pid, fd):
@@ -98,6 +125,13 @@ def main():
             else:
                 failures += 1
                 print(f"FAIL  {name}: {sequence!r} did not reach the mapping", flush=True)
+        for i, (name, sequence) in enumerate(WORD_DELETES):
+            text = deletes_word(sequence, os.path.join(tmp, f"word{i}.txt"))
+            if text == "foo baz":
+                print(f"ok    {name}: {sequence!r} deleted a word in insert mode", flush=True)
+            else:
+                failures += 1
+                print(f"FAIL  {name}: {sequence!r} left {text!r}, not 'foo baz'", flush=True)
     return 1 if failures else 0
 
 

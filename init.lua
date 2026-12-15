@@ -81,6 +81,9 @@ end, { expr = true, desc = 'Next completion item' })
 map('i', '<S-Tab>', function()
   return vim.fn.pumvisible() == 1 and '<C-p>' or '<S-Tab>'
 end, { expr = true, desc = 'Previous completion item' })
+-- macOS terminals send Esc-Delete for ⌥⌫, which Neovim reads as <M-BS>.
+-- Unmapped, that falls back to <Esc> then <BS> and leaves insert mode.
+map({ 'i', 'c' }, '<M-BS>', '<C-w>', { desc = 'Delete word before the cursor' })
 
 -- Cmd-P / Cmd-Shift-P. iTerm2 sends CSI-u sequences for these (see README),
 -- which Neovim decodes as <D-…>. The leader versions work in any terminal.
