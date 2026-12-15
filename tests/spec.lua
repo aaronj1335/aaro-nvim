@@ -278,6 +278,29 @@ test('quick open: fzf-lua with fzf, fuzzy :find without it', function()
   ok(vim.tbl_contains(qo.find(''), 'init.lua'), 'empty query lists files')
 end)
 
+test('quick open: self-ignoring caches stay hidden outside a git repo', function()
+  local qo = require('aaron.quickopen')
+  local dir = vim.fs.joinpath(tmp, 'no-git')
+  vim.fn.mkdir(dir .. '/.ruff_cache', 'p')
+  vim.fn.writefile({ '*' }, dir .. '/.ruff_cache/.gitignore')
+  vim.fn.writefile({}, dir .. '/.ruff_cache/CACHEDIR.TAG')
+  vim.fn.writefile({}, dir .. '/main.py')
+  local cwd = vim.fn.getcwd()
+  vim.cmd.cd(vim.fn.fnameescape(dir))
+  local files = qo.list_files()
+  vim.cmd.cd(vim.fn.fnameescape(cwd))
+  if vim.fn.executable('rg') == 1 or vim.fn.executable('fd') == 1 then
+    eq({ 'main.py' }, files)
+  end
+  if qo.has_fzf() then
+    local config = require('fzf-lua.config').globals
+    for _, picker in ipairs({ 'files', 'global' }) do
+      ok(config[picker].rg_opts:find('--no-require-git', 1, true), picker .. ' rg_opts')
+      ok(config[picker].fd_opts:find('--no-require-git', 1, true), picker .. ' fd_opts')
+    end
+  end
+end)
+
 test('palette: formats rows as title + key', function()
   local palette = require('aaron.palette')
   eq('Abc         ,c', palette.format({ title = 'Abc', key = ',c' }, 10))

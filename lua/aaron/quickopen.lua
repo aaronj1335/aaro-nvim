@@ -28,13 +28,16 @@ end
 --- @type string[]?
 local files_cache
 
+--- The fallback's file list for the current directory, relative paths.
 --- @return string[]
-local function list_files()
+function M.list_files()
   local cmd
+  -- --no-require-git: honor .gitignore outside a git repo too, so caches that
+  -- ignore themselves (.ruff_cache, .pytest_cache) stay hidden everywhere.
   if vim.fn.executable('rg') == 1 then
-    cmd = { 'rg', '--files', '--hidden', '--glob', '!.git' }
+    cmd = { 'rg', '--files', '--hidden', '--no-require-git', '--glob', '!.git' }
   elseif vim.fn.executable('fd') == 1 then
-    cmd = { 'fd', '--type', 'f', '--hidden', '--exclude', '.git' }
+    cmd = { 'fd', '--type', 'f', '--hidden', '--no-require-git', '--exclude', '.git' }
   elseif vim.fn.executable('git') == 1 and vim.fs.root(0, '.git') then
     cmd = { 'git', 'ls-files', '--cached', '--others', '--exclude-standard' }
   end
@@ -63,7 +66,7 @@ end
 --- @param arg string
 --- @return string[]
 function M.find(arg)
-  files_cache = files_cache or list_files()
+  files_cache = files_cache or M.list_files()
   if arg == '' then
     return files_cache
   end
@@ -116,10 +119,17 @@ end
 
 function M.setup()
   if M.has_fzf() then
+    -- fzf-lua's own options plus --no-require-git (see M.list_files). `global`
+    -- copies the files defaults when fzf-lua loads, so it needs its own copy.
+    local files = {
+      formatter = 'path.filename_first',
+      rg_opts = [[--color=never --files --no-require-git -g "!.git" -g "!.jj"]],
+      fd_opts = [[--color=never --type f --type l --no-require-git --exclude .git --exclude .jj]],
+    }
     require('fzf-lua').setup({
       defaults = { file_icons = false, git_icons = false },
-      files = { formatter = 'path.filename_first' },
-      global = { formatter = 'path.filename_first' },
+      files = files,
+      global = files,
       ui_select = {},
     })
   else
