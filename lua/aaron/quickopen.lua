@@ -1,7 +1,6 @@
--- Cmd-P Quick Open and the pickers the palette uses: fzf-lua when the fzf
--- binary is installed (its "global" picker: files, `$` buffers, `@` and `#`
--- symbols), else Neovim's :find with fuzzy matching. Either way recently
--- opened files come first among equally good matches.
+-- Cmd-P Quick Open and the pickers the palette uses, all fzf-lua (its
+-- "global" picker: files, `$` buffers, `@` and `#` symbols), with recently
+-- opened files first among equally good matches. They need the fzf binary.
 
 local M = {}
 
@@ -46,95 +45,12 @@ function M.recent()
   return recent
 end
 
--- Built-in fallback ----------------------------------------------------------
-
--- { recent, rest } project files, listed once per command line.
-local files_cache
-
-function M.list_files()
-  -- --no-require-git: honor .gitignore outside a git repo too, so caches that
-  -- ignore themselves (.ruff_cache, .pytest_cache) stay hidden everywhere.
-  local cmd = vim.fn.executable('rg') == 1 and { 'rg', '--files', '--hidden', '--no-require-git', '--glob', '!.git' }
-    or vim.fn.executable('fd') == 1 and { 'fd', '--type', 'f', '--hidden', '--no-require-git', '--exclude', '.git' }
-    or vim.fn.executable('git') == 1 and { 'git', 'ls-files', '--cached', '--others', '--exclude-standard' }
-  local res = cmd and vim.system(cmd, { text = true }):wait(5000)
-  if res and res.code == 0 then
-    return vim.split(res.stdout, '\n', { trimempty = true })
-  end
-  local ignored = { ['.git'] = true, ['.venv'] = true, node_modules = true, __pycache__ = true }
-  local files = {}
-  for name, type in vim.fs.dir('.', {
-    depth = 20,
-    skip = function(dir)
-      return not ignored[vim.fs.basename(dir)]
-    end,
-  }) do
-    if type == 'file' then
-      files[#files + 1] = name
-    end
-  end
-  return files
-end
-
--- 'findfunc'
-function M.find(arg)
-  files_cache = files_cache or { require('aaron.mru').partition(M.list_files(), M.recent()) }
-  local recent, rest = files_cache[1], files_cache[2]
-  if arg == '' then
-    return vim.list_extend(vim.list_slice(recent), rest)
-  end
-  return vim.list_extend(vim.fn.matchfuzzy(recent, arg), vim.fn.matchfuzzy(rest, arg))
-end
-
-local function is_find(cmdline)
-  return cmdline:match('^%s*find?!?%s') ~= nil
-end
-
-local function setup_fallback(group)
-  vim.o.findfunc = "v:lua.require'aaron.quickopen'.find"
-  vim.o.wildmode = 'noselect:lastused,full'
-  vim.o.wildoptions = 'pum,fuzzy'
-
-  -- Complete as you type for :find and :buffer (the Quick Open fallbacks).
-  vim.api.nvim_create_autocmd('CmdlineChanged', {
-    group = group,
-    pattern = ':',
-    callback = function()
-      local line = vim.fn.getcmdline()
-      if is_find(line) or line:match('^%s*b%a*!?%s') then
-        vim.fn.wildtrigger()
-      end
-    end,
-  })
-  -- <CR> on `:find foo` opens the best match even if none was selected.
-  vim.api.nvim_create_autocmd('CmdlineLeavePre', {
-    group = group,
-    pattern = ':',
-    callback = function()
-      local info = vim.fn.cmdcomplete_info()
-      if is_find(vim.fn.getcmdline()) and info.selected == -1 and #(info.matches or {}) > 0 then
-        vim.fn.setcmdline('find ' .. vim.fn.fnameescape(info.matches[1]))
-      end
-    end,
-  })
-end
-
--- Setup and pickers ----------------------------------------------------------
-
 -- M.recent(), written whenever a file picker opens.
 local recent_file
 
 function M.setup()
-  local group = vim.api.nvim_create_augroup('aaron.quickopen', { clear = true })
-  vim.api.nvim_create_autocmd('CmdlineEnter', {
-    group = group,
-    pattern = ':',
-    callback = function()
-      files_cache = nil
-    end,
-  })
   if not M.has_fzf() then
-    return setup_fallback(group)
+    return
   end
   recent_file = vim.fn.tempname()
   -- fzf-lua runs `fd <fd_opts>` or `rg <rg_opts>` (it prefers fd) and adds
@@ -144,7 +60,8 @@ function M.setup()
     vim.fn.shellescape(recent_file)
   )
   local files = {
-    -- --no-require-git: see M.list_files.
+    -- --no-require-git: honor .gitignore outside a git repo too, so caches
+    -- that ignore themselves (.ruff_cache, .pytest_cache) stay hidden.
     rg_opts = [[--color=never --files --no-require-git -g "!.git" -g "!.jj"]] .. recent_first,
     fd_opts = [[--color=never --type f --type l --no-require-git --exclude .git --exclude .jj]] .. recent_first,
     formatter = 'path.filename_first',
@@ -164,50 +81,25 @@ end
 
 -- Every picker starts from the editor window, so from the file tree or the
 -- outline it opens files and lists symbols there, not in the sidebar.
-local function picker(fzf, fallback)
+local function picker(name)
   return function()
-    require('aaron.editors').focus_editor()
     if not M.has_fzf() then
-      return fallback()
+      return vim.notify('Quick Open needs fzf on PATH', vim.log.levels.ERROR)
     end
-    if recent_file and (fzf == 'files' or fzf == 'global') then
+    require('aaron.editors').focus_editor()
+    if recent_file and (name == 'files' or name == 'global') then
       vim.fn.writefile(M.recent(), recent_file)
     end
-    require('fzf-lua')[fzf]()
+    require('fzf-lua')[name]()
   end
 end
 
-local function feed(keys)
-  return function()
-    vim.api.nvim_feedkeys(keys, 'n', false)
-  end
-end
-
-M.open = picker('global', feed(':find '))
-M.files = picker('files', feed(':find '))
-M.buffers = picker('buffers', feed(':buffer '))
-M.live_grep = picker('live_grep', function()
-  vim.ui.input({ prompt = 'Search in files: ' }, function(query)
-    if not query or query == '' then
-      return
-    end
-    -- Neovim's default 'grepprg' is ripgrep when it's installed.
-    if vim.fn.executable('rg') == 1 then
-      vim.cmd('silent grep! ' .. vim.fn.shellescape(query))
-    else
-      vim.cmd('silent! vimgrep /' .. vim.fn.escape(query, '/') .. '/gj **')
-    end
-    vim.cmd('botright copen')
-  end)
-end)
-M.document_symbols = picker('lsp_document_symbols', function()
-  vim.lsp.buf.document_symbol()
-end)
-M.workspace_symbols = picker('lsp_live_workspace_symbols', function()
-  vim.lsp.buf.workspace_symbol()
-end)
-M.diagnostics = picker('diagnostics_document', function()
-  vim.diagnostic.setloclist()
-end)
+M.open = picker('global')
+M.files = picker('files')
+M.buffers = picker('buffers')
+M.live_grep = picker('live_grep')
+M.document_symbols = picker('lsp_document_symbols')
+M.workspace_symbols = picker('lsp_live_workspace_symbols')
+M.diagnostics = picker('diagnostics_document')
 
 return M

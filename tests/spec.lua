@@ -269,42 +269,25 @@ test('keymaps: Cmd-P, Cmd-Shift-P and their leader fallbacks', function()
   end
 end)
 
-test('quick open: fzf-lua with fzf, fuzzy :find without it', function()
+test('quick open: fzf-lua with fzf, a notice without it', function()
   local qo = require('aaron.quickopen')
   if vim.fn.executable('fzf') == 1 then
     ok(qo.has_fzf(), 'fzf-lua is used when fzf is installed')
     ok(require('fzf-lua.providers.ui_select').is_registered(), 'fzf-lua is the vim.ui.select UI')
-  else
-    eq(false, qo.has_fzf())
-    eq("v:lua.require'aaron.quickopen'.find", vim.o.findfunc)
-  end
-  -- The fallback finder works either way; cwd is this repository.
-  local matches = qo.find('palua')
-  eq('lua/aaron/palette.lua', matches[1])
-  ok(vim.tbl_contains(qo.find(''), 'init.lua'), 'empty query lists files')
-end)
-
-test('quick open: self-ignoring caches stay hidden outside a git repo', function()
-  local qo = require('aaron.quickopen')
-  local dir = vim.fs.joinpath(tmp, 'no-git')
-  vim.fn.mkdir(dir .. '/.ruff_cache', 'p')
-  vim.fn.writefile({ '*' }, dir .. '/.ruff_cache/.gitignore')
-  vim.fn.writefile({}, dir .. '/.ruff_cache/CACHEDIR.TAG')
-  vim.fn.writefile({}, dir .. '/main.py')
-  local cwd = vim.fn.getcwd()
-  vim.cmd.cd(vim.fn.fnameescape(dir))
-  local files = qo.list_files()
-  vim.cmd.cd(vim.fn.fnameescape(cwd))
-  if vim.fn.executable('rg') == 1 or vim.fn.executable('fd') == 1 then
-    eq({ 'main.py' }, files)
-  end
-  if qo.has_fzf() then
     local config = require('fzf-lua.config').globals
     for _, picker in ipairs({ 'files', 'global' }) do
+      -- So caches that ignore themselves stay hidden outside a git repo too.
       ok(config[picker].rg_opts:find('--no-require-git', 1, true), picker .. ' rg_opts')
       ok(config[picker].fd_opts:find('--no-require-git', 1, true), picker .. ' fd_opts')
     end
   end
+  local has = qo.has_fzf
+  qo.has_fzf = function()
+    return false
+  end
+  local notices = capture_notices(qo.open)
+  qo.has_fzf = has
+  eq(vim.log.levels.ERROR, notices[1].level, 'Quick Open without fzf says so')
 end)
 
 test('quick open: recently opened files come first', function()
@@ -315,17 +298,13 @@ test('quick open: recently opened files come first', function()
   vim.cmd.edit(vim.fs.joinpath(tmp, 'outside.txt'))
   eq({ 'tests/fixtures/main.beancount', 'tests/fixtures/notes.md' }, vim.list_slice(qo.recent(), 1, 2))
 
-  -- fzf scores both the same (`init` starts the file name) and would list the
-  -- shorter first; Vim's matchfuzzy prefers the shorter outright.
-  vim.cmd('silent! %bwipeout!')
-  eq('init.lua', qo.find('init')[1])
-  vim.cmd('edit lua/aaron/beancount/init.lua')
-  vim.api.nvim_exec_autocmds('CmdlineEnter', { pattern = ':' })
-  eq('lua/aaron/beancount/init.lua', qo.find('init')[1])
-
   if not qo.has_fzf() then
     return
   end
+  -- fzf scores `init.lua` and lua/aaron/beancount/init.lua the same (`init`
+  -- starts the file name) and would list the shorter first.
+  vim.cmd('silent! %bwipeout!')
+  vim.cmd('edit lua/aaron/beancount/init.lua')
   -- What fzf-lua runs for Quick Open with rg, and how fzf ranks it.
   local fzf = package.loaded['fzf-lua']
   package.loaded['fzf-lua'] = { global = function() end }
@@ -373,9 +352,9 @@ test('palette: recently run commands first, kept in shada', function()
   vim.g.AARON_PALETTE_RECENT = nil
   local first = palette.items(0)[1].title
   ok(first ~= 'Toggle file tree', 'not first by default')
-  palette.remember('Diagnostics list')
+  palette.remember('Toggle spell checking')
   palette.remember('Toggle file tree')
-  eq({ 'Toggle file tree', 'Diagnostics list', first }, vim.tbl_map(function(item)
+  eq({ 'Toggle file tree', 'Toggle spell checking', first }, vim.tbl_map(function(item)
     return item.title
   end, vim.list_slice(palette.items(0), 1, 3)))
 
@@ -495,7 +474,7 @@ test('palette: formats rows as title + key', function()
   eq('Abc         ,c', palette.format({ title = 'Abc', key = ',c' }, 10))
   eq('Find files', palette.format({ title = 'Find files' }, 10))
   local t = titles(0)
-  eq('', t['Find files'])
+  eq(require('aaron.quickopen').has_fzf() and '' or nil, t['Find files'], 'pickers only with fzf')
   eq('ge', t['Toggle file tree'])
 end)
 

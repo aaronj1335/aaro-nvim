@@ -18,13 +18,17 @@ end
 
 local function curated()
   local qo = require('aaron.quickopen')
-  return {
-    { title = 'Find files', run = qo.files },
-    { title = 'Search in files', run = qo.live_grep },
-    { title = 'Open buffers', run = qo.buffers },
-    { title = 'Go to symbol in buffer', run = qo.document_symbols },
-    { title = 'Go to symbol in workspace', run = qo.workspace_symbols },
-    { title = 'Diagnostics list', run = qo.diagnostics },
+  local pickers = qo.has_fzf()
+      and {
+        { title = 'Find files', run = qo.files },
+        { title = 'Search in files', run = qo.live_grep },
+        { title = 'Open buffers', run = qo.buffers },
+        { title = 'Go to symbol in buffer', run = qo.document_symbols },
+        { title = 'Go to symbol in workspace', run = qo.workspace_symbols },
+        { title = 'Diagnostics list', run = qo.diagnostics },
+      }
+    or {}
+  return vim.list_extend(pickers, {
     { title = 'Format document', run = vim.lsp.buf.format },
     {
       title = 'Toggle inlay hints',
@@ -51,7 +55,7 @@ local function curated()
       end,
     },
     { title = 'Update plugins', run = vim.pack.update },
-  }
+  })
 end
 
 local function add_keymaps(maps, out)
