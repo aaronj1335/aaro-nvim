@@ -304,6 +304,87 @@ test('quick open: self-ignoring caches stay hidden outside a git repo', function
   end
 end)
 
+test('quick open: recently opened files come first', function()
+  local qo = require('aaron.quickopen')
+  vim.cmd('edit ' .. fixtures .. '/notes.md')
+  vim.cmd('edit tests/fixtures/main.beancount')
+  vim.fn.writefile({}, vim.fs.joinpath(tmp, 'outside.txt'))
+  vim.cmd.edit(vim.fs.joinpath(tmp, 'outside.txt'))
+  eq({ 'tests/fixtures/main.beancount', 'tests/fixtures/notes.md' }, vim.list_slice(qo.recent(), 1, 2))
+
+  -- fzf scores both the same (`init` starts the file name) and would list the
+  -- shorter first; Vim's matchfuzzy prefers the shorter outright.
+  vim.cmd('silent! %bwipeout!')
+  eq('init.lua', qo.find('init')[1])
+  vim.cmd('edit lua/aaron/beancount/init.lua')
+  vim.api.nvim_exec_autocmds('CmdlineEnter', { pattern = ':' })
+  eq('lua/aaron/beancount/init.lua', qo.find('init')[1])
+
+  if not qo.has_fzf() then
+    return
+  end
+  -- What fzf-lua runs for Quick Open with rg, and how fzf ranks it.
+  local opts = qo.fzf_file_opts()
+  for _, key in ipairs({ 'rg_opts', 'fd_opts' }) do
+    ok(opts[key]:find('--no-require-git', 1, true), key)
+  end
+  local list = vim.system({ 'sh', '-c', 'rg ' .. opts.rg_opts }, { text = true }):wait()
+  eq(0, list.code, list.stderr)
+  local lines = vim.split(list.stdout, '\n', { trimempty = true })
+  eq('lua/aaron/beancount/init.lua', lines[1])
+  eq(1, #vim.tbl_filter(function(l)
+    return l == 'lua/aaron/beancount/init.lua'
+  end, lines), 'listed once')
+  -- fzf matches the lines as path.filename_first shows them.
+  local shown = vim.tbl_map(function(l)
+    local dir = vim.fs.dirname(l)
+    return vim.fs.basename(l) .. (dir == '.' and '' or '\t' .. dir)
+  end, lines)
+  local ranked = vim
+    .system({ 'fzf', '--scheme=path', '--tiebreak=' .. opts.fzf_opts['--tiebreak'], '-f', 'init' }, {
+      stdin = table.concat(shown, '\n'),
+    })
+    :wait()
+  eq('init.lua\tlua/aaron/beancount', vim.split(ranked.stdout, '\n')[1])
+end)
+
+test('mru: partition and touch without sorting', function()
+  local mru = require('aaron.mru')
+  local front, rest = mru.partition({ 'a', 'b', 'c', 'd' }, { 'c', 'x', 'a', 'c' })
+  eq({ 'c', 'a' }, front)
+  eq({ 'b', 'd' }, rest)
+  front, rest = mru.partition({ { n = 'a' }, { n = 'b' } }, { 'b' }, function(t)
+    return t.n
+  end)
+  eq({ { n = 'b' } }, front)
+  eq({ { n = 'a' } }, rest)
+  eq({ 'b', 'a', 'c' }, mru.touch({ 'a', 'b', 'c' }, 'b', 5))
+  eq({ 'z', 'a' }, mru.touch({ 'a', 'b', 'c' }, 'z', 2))
+end)
+
+test('palette: recently run commands first, kept in shada', function()
+  local palette = require('aaron.palette')
+  local saved = vim.g.AARON_PALETTE_RECENT
+  vim.g.AARON_PALETTE_RECENT = nil
+  local first = palette.items(0)[1].title
+  ok(first ~= 'Toggle file tree', 'not first by default')
+  palette.remember('Diagnostics list')
+  palette.remember('Toggle file tree')
+  eq({ 'Toggle file tree', 'Diagnostics list', first }, vim.tbl_map(function(item)
+    return item.title
+  end, vim.list_slice(palette.items(0), 1, 3)))
+
+  local shada = vim.fs.joinpath(tmp, 'palette.shada')
+  vim.cmd.wshada({ vim.fn.fnameescape(shada), bang = true })
+  local read = vim
+    .system({ 'nvim', '-u', 'NONE', '-i', shada, '--headless', '-c', 'echo g:AARON_PALETTE_RECENT[0]', '-c', 'q' }, {
+      text = true,
+    })
+    :wait()
+  eq('Toggle file tree', read.stderr)
+  vim.g.AARON_PALETTE_RECENT = saved
+end)
+
 test('palette: formats rows as title + key', function()
   local palette = require('aaron.palette')
   eq('Abc         ,c', palette.format({ title = 'Abc', key = ',c' }, 10))

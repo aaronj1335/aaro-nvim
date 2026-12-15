@@ -4,8 +4,28 @@
 --- (buffer-local ones first, so e.g. beancount actions only show up in
 --- ledgers), plus a few curated actions. Rows look like `Title   <key>`, are
 --- picked with vim.ui.select (fzf-lua when available), and run on <CR>.
+---
+--- Like VS Code's "recently used", the commands you ran last are listed
+--- first, also in later sessions.
 
 local M = {}
+
+--- Titles of the commands run last, most recent first. 'shada' saves
+--- all-caps globals (its `!` flag, on by default), which keeps them across
+--- sessions.
+local RECENT = 'AARON_PALETTE_RECENT'
+local MAX_RECENT = 50
+
+--- @return string[]
+function M.recent()
+  local recent = vim.g[RECENT]
+  return type(recent) == 'table' and recent or {}
+end
+
+--- @param title string
+function M.remember(title)
+  vim.g[RECENT] = require('aaron.mru').touch(M.recent(), title, MAX_RECENT)
+end
 
 --- @class aaron.PaletteItem
 --- @field title string
@@ -117,7 +137,8 @@ local function add_commands(cmds, out)
   end
 end
 
---- All palette items for a buffer, without duplicate titles.
+--- All palette items for a buffer, without duplicate titles, recently run
+--- ones first.
 --- @param buf? integer
 --- @return aaron.PaletteItem[]
 function M.items(buf)
@@ -136,7 +157,10 @@ function M.items(buf)
       items[#items + 1] = item
     end
   end
-  return items
+  local front, rest = require('aaron.mru').partition(items, M.recent(), function(item)
+    return item.title
+  end)
+  return vim.list_extend(front, rest)
 end
 
 --- @param item aaron.PaletteItem
@@ -164,6 +188,7 @@ function M.open()
     end,
   }, function(item)
     if item then
+      M.remember(item.title)
       item.run()
     end
   end)
