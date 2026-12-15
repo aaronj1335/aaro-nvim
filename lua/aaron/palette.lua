@@ -13,7 +13,13 @@ function M.recent()
 end
 
 function M.remember(title)
-  vim.g[RECENT] = require('aaron.mru').touch(M.recent(), title, 50)
+  local recent = { title }
+  for _, t in ipairs(M.recent()) do
+    if t ~= title and #recent < 50 then
+      recent[#recent + 1] = t
+    end
+  end
+  vim.g[RECENT] = recent
 end
 
 local function curated()
@@ -114,8 +120,16 @@ function M.items(buf)
       return first
     end)
     :totable()
-  local front, rest = require('aaron.mru').partition(items, M.recent(), function(item)
-    return item.title
+  local rank = {}
+  for i, title in ipairs(M.recent()) do
+    rank[title] = i
+  end
+  local front, rest = {}, {}
+  for _, item in ipairs(items) do
+    table.insert(rank[item.title] and front or rest, item)
+  end
+  table.sort(front, function(a, b)
+    return rank[a.title] < rank[b.title]
   end)
   return vim.list_extend(front, rest)
 end

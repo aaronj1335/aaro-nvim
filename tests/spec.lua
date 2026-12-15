@@ -317,20 +317,6 @@ test('quick open: recently opened files come first', function()
   eq('init.lua\tlua/aaron/beancount', vim.split(ranked.stdout, '\n')[1])
 end)
 
-test('mru: partition and touch without sorting', function()
-  local mru = require('aaron.mru')
-  local front, rest = mru.partition({ 'a', 'b', 'c', 'd' }, { 'c', 'x', 'a', 'c' })
-  eq({ 'c', 'a' }, front)
-  eq({ 'b', 'd' }, rest)
-  front, rest = mru.partition({ { n = 'a' }, { n = 'b' } }, { 'b' }, function(t)
-    return t.n
-  end)
-  eq({ { n = 'b' } }, front)
-  eq({ { n = 'a' } }, rest)
-  eq({ 'b', 'a', 'c' }, mru.touch({ 'a', 'b', 'c' }, 'b', 5))
-  eq({ 'z', 'a' }, mru.touch({ 'a', 'b', 'c' }, 'z', 2))
-end)
-
 test('palette: recently run commands first, kept in shada', function()
   local palette = require('aaron.palette')
   local saved = vim.g.AARON_PALETTE_RECENT
@@ -342,6 +328,13 @@ test('palette: recently run commands first, kept in shada', function()
   eq({ 'Toggle file tree', 'Toggle spell checking', first }, vim.tbl_map(function(item)
     return item.title
   end, vim.list_slice(palette.items(0), 1, 3)))
+  palette.remember('Toggle spell checking')
+  eq({ 'Toggle spell checking', 'Toggle file tree' }, palette.recent(), 'moved to the front, not repeated')
+  for i = 1, 60 do
+    palette.remember('cmd ' .. i)
+  end
+  eq(50, #palette.recent(), 'at most 50 remembered')
+  palette.remember('Toggle file tree')
 
   local shada = vim.fs.joinpath(tmp, 'palette.shada')
   vim.cmd.wshada({ vim.fn.fnameescape(shada), bang = true })
