@@ -58,6 +58,14 @@ uv add --dev pyright ruff debugpy
 
 Reopen a file (`:e`) after installing a tool while Neovim is running.
 
+## Reopening a project
+
+Start `nvim` with no files in a directory that has `.git`, `.hg` or `.venv`
+and it reopens the tabs and windows you had open there when you last quit.
+`nvim somefile` opens just that file and leaves the saved session alone.
+Sessions are kept in `~/.local/state/nvim/sessions/`; delete one to start
+fresh.
+
 ## iTerm2, zsh and git
 
 Under Profiles → Keys → Key Mappings, add these with the action "Send Escape
