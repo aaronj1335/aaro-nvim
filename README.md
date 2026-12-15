@@ -97,6 +97,20 @@ bindkey '^[[112;10u' _noop
 git config --global core.editor nvim
 ```
 
+## Tabs and the sidebar
+
+Like VS Code, open files are tabs in a bar across the top, and ⌘P switches
+the editor to the file you pick. Opening a file never moves the file tree
+(`ge`) or the outline (`gO`), because the tabs are buffers shown in one
+window, not Neovim tab pages. A beancount outline follows you to the next
+ledger.
+
+| Key | Action |
+|---|---|
+| `gt` / `gT` | Next / previous tab |
+| `gw` | Close the tab (refused if it has unsaved changes) |
+| click / middle-click | Show / close a tab |
+
 ## Staying up to date
 
 - Plugins: `:lua vim.pack.update()` (or "Update plugins" in the command

@@ -19,7 +19,7 @@ ft.undo(buf, 'setlocal commentstring< foldmethod< foldexpr< foldlevel<')
 ft.map(buf, 'n', 'gO', outline.open_sidebar, 'Beancount: outline sidebar')
 
 local group = vim.api.nvim_create_augroup('aaron.beancount.' .. buf, { clear = true })
-vim.api.nvim_create_autocmd('BufWritePost', {
+vim.api.nvim_create_autocmd({ 'BufWritePost', 'BufWinEnter' }, {
   group = group,
   buffer = buf,
   desc = 'Refresh the beancount outline sidebar',

@@ -13,6 +13,10 @@
 --- history: with fzf, recently opened files win among matches that score the
 --- same (so the file you picked for `main` last time comes first for `main`
 --- again); without it, recently opened matches are listed before the rest.
+---
+--- Every picker starts from the editor window (lua/aaron/editors.lua), so
+--- invoked from the file tree or outline it opens files and lists symbols
+--- there, not in the sidebar.
 
 local M = {}
 
@@ -229,6 +233,7 @@ end
 
 --- Cmd-P.
 function M.open()
+  require('aaron.editors').focus_editor()
   if M.has_fzf() then
     require('fzf-lua').global(M.fzf_file_opts())
   else
@@ -237,6 +242,7 @@ function M.open()
 end
 
 function M.files()
+  require('aaron.editors').focus_editor()
   if M.has_fzf() then
     require('fzf-lua').files(M.fzf_file_opts())
   else
@@ -245,6 +251,7 @@ function M.files()
 end
 
 function M.buffers()
+  require('aaron.editors').focus_editor()
   if M.has_fzf() then
     require('fzf-lua').buffers()
   else
@@ -253,6 +260,7 @@ function M.buffers()
 end
 
 function M.live_grep()
+  require('aaron.editors').focus_editor()
   if M.has_fzf() then
     require('fzf-lua').live_grep()
     return
@@ -272,6 +280,7 @@ function M.live_grep()
 end
 
 function M.document_symbols()
+  require('aaron.editors').focus_editor()
   if M.has_fzf() then
     require('fzf-lua').lsp_document_symbols()
   else
@@ -280,6 +289,7 @@ function M.document_symbols()
 end
 
 function M.workspace_symbols()
+  require('aaron.editors').focus_editor()
   if M.has_fzf() then
     require('fzf-lua').lsp_live_workspace_symbols()
   else
@@ -288,6 +298,7 @@ function M.workspace_symbols()
 end
 
 function M.diagnostics()
+  require('aaron.editors').focus_editor()
   if M.has_fzf() then
     require('fzf-lua').diagnostics_document()
   else
