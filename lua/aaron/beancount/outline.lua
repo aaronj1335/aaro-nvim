@@ -249,15 +249,14 @@ function M.open_sidebar()
   end
 end
 
---- Refresh sidebars showing `buf`'s outline (called after writing `buf`).
+--- Point the outline sidebars of windows showing `buf` at `buf`'s current
+--- headers (called after writing `buf` and when a window switches to it, so
+--- the sidebar follows the editor from one ledger to the next).
 --- @param buf integer
 function M.refresh_sidebars(buf)
   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
     if has_sidebar_list(win) then
-      local ctx = vim.fn.getloclist(win, { context = 1 }).context
-      if ctx.beancount_outline == buf then
-        set_list(win, buf, 'r')
-      end
+      set_list(win, buf, 'r')
     end
   end
 end

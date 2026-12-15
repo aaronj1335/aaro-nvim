@@ -251,6 +251,9 @@ test('keymaps: Cmd-P, Cmd-Shift-P and their leader fallbacks', function()
     ['<leader>P'] = 'Command palette',
     ['<leader>e'] = 'Toggle file tree',
     ['<leader>h'] = 'Show diagnostics under the cursor',
+    gt = 'Next editor tab',
+    gT = 'Previous editor tab',
+    ['<leader>w'] = 'Close editor tab',
   }) do
     eq(desc, vim.fn.maparg(lhs, 'n', false, true).desc, lhs)
   end
@@ -383,6 +386,100 @@ test('palette: recently run commands first, kept in shada', function()
     :wait()
   eq('Toggle file tree', read.stderr)
   vim.g.AARON_PALETTE_RECENT = saved
+end)
+
+-- Editor tabs -------------------------------------------------------------------
+
+--- Only `paths` open, in that order, the last one shown; returns their buffers.
+local function open_editors(paths)
+  vim.cmd('silent! %bwipeout!')
+  local bufs = {}
+  for _, path in ipairs(paths) do
+    vim.cmd.edit(vim.fn.fnameescape(path))
+    bufs[#bufs + 1] = vim.api.nvim_get_current_buf()
+  end
+  return bufs
+end
+
+local function tab_bar()
+  return vim.api.nvim_eval_statusline(require('aaron.editors').tabline(), { use_tabline = true }).str
+end
+
+test('editor tabs: open files in the tab bar, same names told apart', function()
+  local dir = vim.fn.tempname()
+  vim.fn.mkdir(dir .. '/a', 'p')
+  vim.fn.mkdir(dir .. '/b', 'p')
+  local bufs = open_editors({ dir .. '/a/x.py', dir .. '/b/x.py', fixtures .. '/notes.md' })
+  eq(2, vim.o.showtabline)
+  eq(bufs, require('aaron.editors').list())
+  eq(' a/x.py  b/x.py  notes.md ', tab_bar())
+  vim.bo.modified = true
+  ok(tab_bar():find('notes.md ●', 1, true), 'unsaved changes are marked')
+  vim.bo.modified = false
+  vim.cmd('tabnew')
+  ok(tab_bar():find('tab 2/2', 1, true), 'tab pages are counted')
+end)
+
+test('editor tabs: gt/gT cycle and <leader>w closes, keeping the sidebar', function()
+  local bufs = open_editors({ fixtures .. '/main.beancount', fixtures .. '/broken.beancount', fixtures .. '/notes.md' })
+  vim.cmd('Lexplore')
+  local tree = vim.api.nvim_get_current_win()
+  vim.cmd('wincmd p')
+  local editor = vim.api.nvim_get_current_win()
+  local editors = require('aaron.editors')
+  editors.cycle(1)
+  eq(bufs[1], vim.api.nvim_win_get_buf(editor), 'wraps around')
+  vim.api.nvim_set_current_win(tree)
+  editors.cycle(-1)
+  eq(editor, vim.api.nvim_get_current_win(), 'from the sidebar, switches the editor window')
+  eq(bufs[3], vim.api.nvim_win_get_buf(editor))
+  editors.close()
+  eq({ bufs[1], bufs[2] }, editors.list())
+  eq(bufs[2], vim.api.nvim_win_get_buf(editor), 'shows the neighbor')
+  editors.close()
+  editors.close()
+  eq(2, #vim.api.nvim_tabpage_list_wins(0), 'closing the last file keeps the layout')
+  ok(vim.api.nvim_win_is_valid(tree), 'the tree stays')
+  vim.bo.modified = true
+  local notices = capture_notices(function()
+    editors.close()
+  end)
+  eq(vim.log.levels.ERROR, notices[1].level, 'unsaved changes are not discarded')
+  vim.bo.modified = false
+end)
+
+test('editor tabs: Quick Open from the sidebar opens in the editor window', function()
+  open_editors({ fixtures .. '/notes.md' })
+  local editor = vim.api.nvim_get_current_win()
+  vim.cmd('Lexplore')
+  local stub = package.loaded['fzf-lua']
+  local opened_from
+  package.loaded['fzf-lua'] = { global = function()
+    opened_from = vim.api.nvim_get_current_win()
+  end }
+  local qo = require('aaron.quickopen')
+  local has = qo.has_fzf
+  qo.has_fzf = function()
+    return true
+  end
+  local okay, err = pcall(qo.open)
+  qo.has_fzf = has
+  package.loaded['fzf-lua'] = stub
+  assert(okay, err)
+  eq(editor, opened_from)
+end)
+
+test('outline: the sidebar follows the editor to another ledger', function()
+  local dir = vim.fn.tempname()
+  vim.fn.mkdir(dir, 'p')
+  vim.fn.writefile({ '* Income', '** Salary' }, dir .. '/other.beancount')
+  local bufs = open_editors({ dir .. '/other.beancount', fixtures .. '/main.beancount' })
+  local ledger_win = vim.api.nvim_get_current_win()
+  vim.fn.maparg('gO', 'n', false, true).callback()
+  local sidebar = vim.api.nvim_get_current_win()
+  vim.api.nvim_set_current_win(ledger_win)
+  vim.api.nvim_set_current_buf(bufs[1])
+  eq({ 'Income', '  Salary' }, vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(sidebar), 0, -1, false))
 end)
 
 test('palette: formats rows as title + key', function()

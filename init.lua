@@ -73,6 +73,17 @@ map('n', '<leader>y', '"+yy', { desc = 'Yank line to clipboard' })
 map('x', ',y', '"+y', { desc = 'Yank selection to clipboard' })
 map('n', ',y', '"+yy', { desc = 'Yank line to clipboard' })
 map('n', '<leader>e', '<Cmd>Lexplore<CR>', { desc = 'Toggle file tree' })
+-- Open files are tabs in the tab bar (lua/aaron/editors.lua), so gt/gT walk
+-- them instead of tab pages.
+map('n', 'gt', function()
+  require('aaron.editors').cycle(vim.v.count1)
+end, { desc = 'Next editor tab' })
+map('n', 'gT', function()
+  require('aaron.editors').cycle(-vim.v.count1)
+end, { desc = 'Previous editor tab' })
+map('n', '<leader>w', function()
+  require('aaron.editors').close()
+end, { desc = 'Close editor tab' })
 -- VS Code's hover: the full message, which virtual text cuts to one line.
 map('n', '<leader>h', vim.diagnostic.open_float, { desc = 'Show diagnostics under the cursor' })
 map('i', '<Tab>', function()
@@ -119,6 +130,7 @@ require('aaron.pack_check').setup()
 
 pcall(vim.cmd.colorscheme, 'nordfox')
 require('aaron.quickopen').setup()
+require('aaron.editors').setup()
 
 -- LSP and diagnostics ----------------------------------------------------------
 
