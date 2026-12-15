@@ -74,7 +74,19 @@ map('x', ',y', '"+y', { desc = 'Yank selection to clipboard' })
 map('n', ',y', '"+yy', { desc = 'Yank line to clipboard' })
 map('n', '<leader>e', '<Cmd>Lexplore<CR>', { desc = 'Toggle file tree' })
 -- VS Code's hover: the full message, which virtual text cuts to one line.
-map('n', '<leader>h', vim.diagnostic.open_float, { desc = 'Show diagnostics under the cursor' })
+-- Pressed again while the float is open, open_float moves into it. Inside it,
+-- open_float would do nothing (the float's buffer has no diagnostics), so
+-- close the float there instead. Floats from open_float carry a window
+-- variable named after their scope, 'line' by default.
+map('n', '<leader>h', function()
+  if vim.w.line then
+    local float = vim.api.nvim_get_current_win()
+    vim.cmd.wincmd('p')
+    vim.api.nvim_win_close(float, true)
+  else
+    vim.diagnostic.open_float()
+  end
+end, { desc = 'Show diagnostics under the cursor' })
 map('i', '<Tab>', function()
   return vim.fn.pumvisible() == 1 and '<C-n>' or '<Tab>'
 end, { expr = true, desc = 'Next completion item' })

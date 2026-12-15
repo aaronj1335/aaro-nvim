@@ -266,6 +266,29 @@ test('keymaps: Cmd-P, Cmd-Shift-P and their leader fallbacks', function()
   end
 end)
 
+test('keymaps: gh shows the diagnostic float, enters it, then closes it', function()
+  local buf = vim.api.nvim_get_current_buf()
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'x = 1' })
+  local ns = vim.api.nvim_create_namespace('spec_gh')
+  vim.diagnostic.set(ns, buf, { { lnum = 0, col = 0, message = 'boom' } })
+  local main = vim.api.nvim_get_current_win()
+  local function floats()
+    return vim.tbl_filter(function(w)
+      return vim.api.nvim_win_get_config(w).relative ~= ''
+    end, vim.api.nvim_list_wins())
+  end
+
+  vim.cmd('normal gh')
+  eq(main, vim.api.nvim_get_current_win(), 'first gh stays put')
+  eq(1, #floats(), 'float shown')
+  vim.cmd('normal gh')
+  eq(floats()[1], vim.api.nvim_get_current_win(), 'second gh enters the float')
+  vim.cmd('normal gh')
+  eq(main, vim.api.nvim_get_current_win(), 'third gh returns')
+  eq(0, #floats(), 'float closed')
+  vim.diagnostic.reset(ns, buf)
+end)
+
 test('quick open: fzf-lua with fzf, fuzzy :find without it', function()
   local qo = require('aaron.quickopen')
   if vim.fn.executable('fzf') == 1 then
