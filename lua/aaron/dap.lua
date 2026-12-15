@@ -2,7 +2,6 @@
 -- debugpy`): buffers whose project environment has it get VS Code's debug keys
 -- and :Debug. nvim-dap itself loads the first time you debug.
 
-local ft = require('aaron.ftplugin')
 local project = require('aaron.project')
 
 local M = {}
@@ -92,9 +91,9 @@ function M.setup_buffer(buf)
   end
 
   local function map(lhs, fn, desc)
-    ft.map(buf, 'n', lhs, function()
+    vim.keymap.set('n', lhs, function()
       with_dap(fn)
-    end, desc)
+    end, { buffer = buf, desc = desc })
   end
 
   -- VS Code's debug keys.
@@ -109,7 +108,7 @@ function M.setup_buffer(buf)
   end, 'Debug: conditional breakpoint')
   map('<leader>R', function(dap) dap.repl.toggle() end, 'Debug: toggle REPL')
 
-  ft.command(buf, 'Debug', function(opts)
+  vim.api.nvim_buf_create_user_command(buf, 'Debug', function(opts)
     local sub = opts.fargs[1] or 'file'
     if not vim.tbl_contains(subcommands, sub) then
       return vim.notify('Debug: expected one of ' .. table.concat(subcommands, ', '), vim.log.levels.ERROR)

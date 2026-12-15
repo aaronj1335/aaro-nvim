@@ -1,5 +1,4 @@
 local buf = vim.api.nvim_get_current_buf()
-local ft = require('aaron.ftplugin')
 local outline = require('aaron.beancount.outline')
 local project = require('aaron.project')
 
@@ -7,9 +6,12 @@ vim.bo.commentstring = '; %s'
 vim.opt_local.foldmethod = 'expr'
 vim.opt_local.foldexpr = "v:lua.require'aaron.beancount.outline'.foldexpr()"
 vim.opt_local.foldlevel = 99
-ft.undo(buf, 'setlocal commentstring< foldmethod< foldexpr< foldlevel<')
 
-ft.map(buf, 'n', 'gO', outline.open_sidebar, 'Beancount: outline sidebar')
+local function map(mode, lhs, rhs, desc)
+  vim.keymap.set(mode, lhs, rhs, { buffer = buf, desc = desc })
+end
+
+map('n', 'gO', outline.open_sidebar, 'Beancount: outline sidebar')
 
 vim.api.nvim_create_autocmd({ 'BufWritePost', 'BufWinEnter' }, {
   group = vim.api.nvim_create_augroup('aaron.beancount.' .. buf, {}),
@@ -19,18 +21,17 @@ vim.api.nvim_create_autocmd({ 'BufWritePost', 'BufWinEnter' }, {
     outline.refresh_sidebars(buf)
   end,
 })
-ft.undo(buf, 'silent! autocmd! aaron.beancount.' .. buf)
 
 local env = project.env(buf)
 if project.exe(env, 'bean-check') then
-  ft.command(buf, 'BeanCalc', function()
+  vim.api.nvim_buf_create_user_command(buf, 'BeanCalc', function()
     require('aaron.beancount.calc').run()
   end, { desc = 'Beancount: calculate line, copy result' })
-  ft.map(buf, 'n', '<leader>c', '<Cmd>BeanCalc<CR>', 'Beancount: calculate line, copy result')
+  map('n', '<leader>c', '<Cmd>BeanCalc<CR>', 'Beancount: calculate line, copy result')
 
   if project.exe(env, 'bean-doctor') then
     local doctor = require('aaron.beancount.doctor')
-    ft.command(buf, 'BeanDoctor', doctor.run, {
+    vim.api.nvim_buf_create_user_command(buf, 'BeanDoctor', doctor.run, {
       nargs = '?',
       range = true,
       complete = function(arglead)
@@ -40,7 +41,7 @@ if project.exe(env, 'bean-check') then
       end,
       desc = 'Beancount: bean-doctor context|linked|region',
     })
-    ft.map(buf, 'n', '<leader>d', '<Cmd>BeanDoctor context<CR>', 'Beancount: bean-doctor context')
-    ft.map(buf, 'x', '<leader>d', ':BeanDoctor region<CR>', 'Beancount: bean-doctor region')
+    map('n', '<leader>d', '<Cmd>BeanDoctor context<CR>', 'Beancount: bean-doctor context')
+    map('x', '<leader>d', ':BeanDoctor region<CR>', 'Beancount: bean-doctor region')
   end
 end

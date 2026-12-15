@@ -65,21 +65,6 @@ local function wait_for(cond, ms, what)
   end
 end
 
---- Buffer-local normal/visual maps and commands, to check b:undo_ftplugin.
-local function buf_local(buf)
-  local out = {}
-  for _, mode in ipairs({ 'n', 'x' }) do
-    for _, m in ipairs(vim.api.nvim_buf_get_keymap(buf, mode)) do
-      out[#out + 1] = mode .. ' ' .. m.lhs
-    end
-  end
-  for name in pairs(vim.api.nvim_buf_get_commands(buf, {})) do
-    out[#out + 1] = ':' .. name
-  end
-  table.sort(out)
-  return out
-end
-
 --- A temporary project with the fixtures and a `.git` (the project boundary).
 local function project(name)
   local dir = vim.fs.joinpath(tmp, name)
@@ -667,12 +652,6 @@ test('beancount: commands appear when the project venv has beancount', function(
   -- The venv has beancount but not beancount-lsp, so no server starts.
   vim.wait(200)
   eq(0, #vim.lsp.get_clients({ bufnr = buf, name = 'beancount' }))
-
-  ok(#buf_local(buf) >= 6, 'gO, gc, gd (n and x), :BeanCalc, :BeanDoctor')
-  vim.bo.filetype = 'text'
-  eq({}, buf_local(buf), 'b:undo_ftplugin removes every map and command')
-  eq('0', vim.wo.foldexpr)
-  vim.bo.filetype = 'beancount'
 end)
 
 test('beancount: the server comes only from the project venv, never PATH', function()
@@ -829,11 +808,6 @@ test('python: :Debug and F-keys only with debugpy in the project', function()
   eq('Debug: start/continue', vim.fn.maparg('<F5>', 'n', false, true).desc)
   eq('Debug: toggle breakpoint', vim.fn.maparg('<F9>', 'n', false, true).desc)
   eq(0, vim.fn.exists(':DapContinue'), 'nvim-dap still not loaded')
-
-  local buf = vim.api.nvim_get_current_buf()
-  vim.bo.filetype = 'text'
-  eq({}, buf_local(buf), 'b:undo_ftplugin removes every map and command')
-  vim.bo.filetype = 'python'
 end)
 
 test('python: :Debug subcommands pick their configurations by name', function()
