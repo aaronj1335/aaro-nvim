@@ -994,6 +994,37 @@ test('session: a project started without files reopens its tabs', function()
   vim.fn.delete(file)
 end)
 
+test('session: the file tree comes back as a tree that :Lexplore toggles', function()
+  local dir = project('session-tree')
+  local file = require('aaron.session').file(vim.uv.fs_realpath(dir))
+  vim.fn.delete(file)
+
+  -- Returns the current tab page's windows as `filetype:name[/width]`, then
+  -- the current window's filetype.
+  local function start(cmd)
+    local argv = { vim.v.progpath, '--headless', '-u', repo .. '/init.lua', '-c',
+      'autocmd VimEnter * ++once ++nested ' .. (cmd and cmd .. ' | ' or '') .. 'lua _G.report()', '-c',
+      [[lua function _G.report()
+        io.stdout:write(table.concat(vim.tbl_map(function(win)
+          local buf = vim.api.nvim_win_get_buf(win)
+          local ft = vim.bo[buf].filetype
+          return ft .. ':' .. vim.fs.basename(vim.api.nvim_buf_get_name(buf))
+            .. (ft == 'netrw' and '/' .. vim.api.nvim_win_get_width(win) or '')
+        end, vim.api.nvim_tabpage_list_wins(0)), ' ') .. ' at ' .. vim.bo.filetype)
+        vim.cmd('qa')
+      end]] }
+    return vim.system(argv, { cwd = dir, text = true }):wait(30000).stdout
+  end
+
+  local tree = 'netrw:NetrwTreeListing/35 markdown:notes.md at '
+  eq(tree .. 'markdown', start('edit notes.md | Lexplore | vertical resize 35 | wincmd p'))
+  eq(tree .. 'markdown', start(), 'restored')
+  eq('markdown:notes.md at markdown', start('Lexplore'), 'the restored tree toggles closed')
+  start('Lexplore | vertical resize 35')
+  eq(tree .. 'netrw', start(), 'focus stays in the tree')
+  vim.fn.delete(file)
+end)
+
 -- Markdown -------------------------------------------------------------------
 
 test('markdown: spell, built-in gO, :MarkdownPreview only with pandoc', function()
