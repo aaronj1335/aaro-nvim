@@ -61,7 +61,8 @@ Reopen a file (`:e`) after installing a tool while Neovim is running.
 ## Reopening a project
 
 Start `nvim` with no files in a directory that has `.git`, `.hg` or `.venv`
-and it reopens the tabs and windows you had open there when you last quit.
+and it reopens the tabs and windows you had open there when you last quit,
+including the file tree (`<leader>e`).
 `nvim somefile` opens just that file and leaves the saved session alone.
 Sessions are kept in `~/.local/state/nvim/sessions/`; delete one to start
 fresh.
