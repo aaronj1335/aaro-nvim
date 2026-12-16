@@ -11,9 +11,15 @@ Write a comment only when it tells the reader something the code can't:
   security choice, a workaround for a server or Neovim quirk.
 - **Constraints and surprises**: ordering that matters, an API that rejects
   certain input, behavior that differs from what the name suggests.
-- **Contracts** of modules and public functions: what they guarantee, what
-  they need, when they do nothing. LuaLS annotations (`--- @param`, `---
-  @return`) count as contracts.
+- **Obscure Vim features**: what an unusual option or Ex modifier is for
+  (`'shada'` flags, `:lockmarks`, `%N@func@` in 'tabline'), since few readers
+  know them by heart.
+
+Functions get no doc comments or LuaLS annotations (`---@param`,
+`---@return`, `---@class`): their names and code say what they take and
+return. Comment a function only for a contract the code doesn't show, such as
+what a returned value means. A module gets a header only when its name
+doesn't say what it's for, or to give the reasoning behind its design.
 
 Examples:
 
@@ -26,10 +32,15 @@ vim.g.mapleader = ','
 -- Loop over the lines and trim each one.
 for i, line in ipairs(lines) do
 
+-- Bad: a docstring that repeats the signature.
+--- @param buf integer
+--- @return boolean
+local function is_file(buf)
+
 -- Good: the reason isn't in the code.
 -- An autosave leaves the cursor's line alone, so a space you just typed
 -- before pressing <Esc> is still there when you continue.
-local skip = vim.b[buf].autosaving and vim.api.nvim_win_get_cursor(0)[1] or nil
+local pattern = (autosaving and [[\%(\%<.l\|\%>.l\)]] or '') .. [[\s\+$]]
 
 -- Good: a constraint the reader would otherwise trip over.
 -- The server rejects a missing or non-object initializationOptions.

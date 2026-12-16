@@ -1,12 +1,4 @@
--- Beancount ledgers.
---
--- Always (no dependencies): comment string, header folds, `gO` outline
--- sidebar. Only when the ledger's project environment has beancount
--- installed: :BeanCalc and :BeanDoctor (and the language server, see
--- lsp/beancount.lua). Re-open the buffer (:e) after installing it.
-
 local buf = vim.api.nvim_get_current_buf()
-local ft = require('aaron.ftplugin')
 local outline = require('aaron.beancount.outline')
 local project = require('aaron.project')
 
@@ -14,33 +6,33 @@ vim.bo.commentstring = '; %s'
 vim.opt_local.foldmethod = 'expr'
 vim.opt_local.foldexpr = "v:lua.require'aaron.beancount.outline'.foldexpr()"
 vim.opt_local.foldlevel = 99
-ft.undo(buf, 'setlocal commentstring< foldmethod< foldexpr< foldlevel<')
 
-ft.map(buf, 'n', 'gO', outline.open_sidebar, 'Beancount: outline sidebar')
+vim.keymap.set('n', 'gO', outline.open_sidebar, { buffer = buf, desc = 'Beancount: outline sidebar' })
 
-local group = vim.api.nvim_create_augroup('aaron.beancount.' .. buf, { clear = true })
+-- In a group this file clears: :e, and reloading after an outside change,
+-- run it again.
 vim.api.nvim_create_autocmd({ 'BufWritePost', 'BufWinEnter' }, {
-  group = group,
+  group = vim.api.nvim_create_augroup('aaron.beancount.' .. buf, {}),
   buffer = buf,
   desc = 'Refresh the beancount outline sidebar',
   callback = function()
     outline.refresh_sidebars(buf)
   end,
 })
-ft.undo(buf, ('silent! autocmd! aaron.beancount.%d'):format(buf))
 
 local env = project.env(buf)
 if project.exe(env, 'bean-check') then
-  ft.command(buf, 'BeanCalc', function()
-    require('aaron.beancount.calc').run(buf)
+  vim.api.nvim_buf_create_user_command(buf, 'BeanCalc', function()
+    require('aaron.beancount.calc').run()
   end, { desc = 'Beancount: calculate line, copy result' })
-  ft.map(buf, 'n', '<leader>c', '<Cmd>BeanCalc<CR>', 'Beancount: calculate line, copy result')
+  vim.keymap.set('n', '<leader>c', '<Cmd>BeanCalc<CR>', {
+    buffer = buf,
+    desc = 'Beancount: calculate line, copy result',
+  })
 
   if project.exe(env, 'bean-doctor') then
     local doctor = require('aaron.beancount.doctor')
-    ft.command(buf, 'BeanDoctor', function(opts)
-      doctor.run({ buf = buf, sub = opts.args, line1 = opts.line1, line2 = opts.line2 })
-    end, {
+    vim.api.nvim_buf_create_user_command(buf, 'BeanDoctor', doctor.run, {
       nargs = '?',
       range = true,
       complete = function(arglead)
@@ -50,7 +42,10 @@ if project.exe(env, 'bean-check') then
       end,
       desc = 'Beancount: bean-doctor context|linked|region',
     })
-    ft.map(buf, 'n', '<leader>d', '<Cmd>BeanDoctor context<CR>', 'Beancount: bean-doctor context')
-    ft.map(buf, 'x', '<leader>d', ':BeanDoctor region<CR>', 'Beancount: bean-doctor region')
+    vim.keymap.set('n', '<leader>d', '<Cmd>BeanDoctor context<CR>', {
+      buffer = buf,
+      desc = 'Beancount: bean-doctor context',
+    })
+    vim.keymap.set('x', '<leader>d', ':BeanDoctor region<CR>', { buffer = buf, desc = 'Beancount: bean-doctor region' })
   end
 end

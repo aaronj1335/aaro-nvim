@@ -6,7 +6,7 @@ Nothing in it installs tools: a feature whose tool is missing isn't registered.
 ## Install
 
 ```bash
-brew install neovim fzf     # Neovim 0.12+; fzf for Quick Open (optional)
+brew install neovim fzf     # Neovim 0.12+; fzf for Quick Open and pickers
 brew install pandoc         # optional: :MarkdownPreview
 git clone git@github.com:aaronj1335/my-nvim.git ~/.config/nvim
 nvim

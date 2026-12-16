@@ -1,23 +1,13 @@
---- Shared helpers for beancount support.
-
 local M = {}
 
---- The main ledger file: `vim.g.beancount_main` (usually set in the ledger
---- repository's `.nvim/init.lua`; a relative path is resolved against the project root),
---- else `fallback`.
---- @param root string Project root.
---- @param fallback? string
---- @return string?
+-- vim.g.beancount_main (relative to the project root), else `fallback`.
 function M.main_file(root, fallback)
   local main = vim.g.beancount_main
-  if type(main) == 'string' and main ~= '' then
-    main = vim.fs.normalize(main)
-    if not vim.startswith(main, '/') then
-      main = vim.fs.joinpath(root, main)
-    end
-    return main
+  if not main or main == '' then
+    return fallback
   end
-  return fallback
+  main = vim.fs.normalize(main)
+  return vim.startswith(main, '/') and main or vim.fs.joinpath(root, main)
 end
 
 return M

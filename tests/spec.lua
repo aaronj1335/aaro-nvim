@@ -65,21 +65,6 @@ local function wait_for(cond, ms, what)
   end
 end
 
---- Buffer-local normal/visual maps and commands, to check b:undo_ftplugin.
-local function buf_local(buf)
-  local out = {}
-  for _, mode in ipairs({ 'n', 'x' }) do
-    for _, m in ipairs(vim.api.nvim_buf_get_keymap(buf, mode)) do
-      out[#out + 1] = mode .. ' ' .. m.lhs
-    end
-  end
-  for name in pairs(vim.api.nvim_buf_get_commands(buf, {})) do
-    out[#out + 1] = ':' .. name
-  end
-  table.sort(out)
-  return out
-end
-
 --- A temporary project with the fixtures and a `.git` (the project boundary).
 local function project(name)
   local dir = vim.fs.joinpath(tmp, name)
@@ -123,7 +108,7 @@ end
 local function titles(buf)
   local out = {}
   for _, item in ipairs(require('aaron.palette').items(buf)) do
-    out[item.title] = item.key
+    out[item.title] = item.key or ''
   end
   return out
 end
@@ -269,42 +254,25 @@ test('keymaps: Cmd-P, Cmd-Shift-P and their leader fallbacks', function()
   end
 end)
 
-test('quick open: fzf-lua with fzf, fuzzy :find without it', function()
+test('quick open: fzf-lua with fzf, a notice without it', function()
   local qo = require('aaron.quickopen')
   if vim.fn.executable('fzf') == 1 then
     ok(qo.has_fzf(), 'fzf-lua is used when fzf is installed')
     ok(require('fzf-lua.providers.ui_select').is_registered(), 'fzf-lua is the vim.ui.select UI')
-  else
-    eq(false, qo.has_fzf())
-    eq('v:lua.AaronFind', vim.o.findfunc)
-  end
-  -- The fallback finder works either way; cwd is this repository.
-  local matches = qo.find('palua')
-  eq('lua/aaron/palette.lua', matches[1])
-  ok(vim.tbl_contains(qo.find(''), 'init.lua'), 'empty query lists files')
-end)
-
-test('quick open: self-ignoring caches stay hidden outside a git repo', function()
-  local qo = require('aaron.quickopen')
-  local dir = vim.fs.joinpath(tmp, 'no-git')
-  vim.fn.mkdir(dir .. '/.ruff_cache', 'p')
-  vim.fn.writefile({ '*' }, dir .. '/.ruff_cache/.gitignore')
-  vim.fn.writefile({}, dir .. '/.ruff_cache/CACHEDIR.TAG')
-  vim.fn.writefile({}, dir .. '/main.py')
-  local cwd = vim.fn.getcwd()
-  vim.cmd.cd(vim.fn.fnameescape(dir))
-  local files = qo.list_files()
-  vim.cmd.cd(vim.fn.fnameescape(cwd))
-  if vim.fn.executable('rg') == 1 or vim.fn.executable('fd') == 1 then
-    eq({ 'main.py' }, files)
-  end
-  if qo.has_fzf() then
     local config = require('fzf-lua.config').globals
     for _, picker in ipairs({ 'files', 'global' }) do
+      -- So caches that ignore themselves stay hidden outside a git repo too.
       ok(config[picker].rg_opts:find('--no-require-git', 1, true), picker .. ' rg_opts')
       ok(config[picker].fd_opts:find('--no-require-git', 1, true), picker .. ' fd_opts')
     end
   end
+  local has = qo.has_fzf
+  qo.has_fzf = function()
+    return false
+  end
+  local notices = capture_notices(qo.open)
+  qo.has_fzf = has
+  eq(vim.log.levels.ERROR, notices[1].level, 'Quick Open without fzf says so')
 end)
 
 test('quick open: recently opened files come first', function()
@@ -315,22 +283,20 @@ test('quick open: recently opened files come first', function()
   vim.cmd.edit(vim.fs.joinpath(tmp, 'outside.txt'))
   eq({ 'tests/fixtures/main.beancount', 'tests/fixtures/notes.md' }, vim.list_slice(qo.recent(), 1, 2))
 
-  -- fzf scores both the same (`init` starts the file name) and would list the
-  -- shorter first; Vim's matchfuzzy prefers the shorter outright.
-  vim.cmd('silent! %bwipeout!')
-  eq('init.lua', qo.find('init')[1])
-  vim.cmd('edit lua/aaron/beancount/init.lua')
-  vim.api.nvim_exec_autocmds('CmdlineEnter', { pattern = ':' })
-  eq('lua/aaron/beancount/init.lua', qo.find('init')[1])
-
   if not qo.has_fzf() then
     return
   end
+  -- fzf scores `init.lua` and lua/aaron/beancount/init.lua the same (`init`
+  -- starts the file name) and would list the shorter first.
+  vim.cmd('silent! %bwipeout!')
+  vim.cmd('edit lua/aaron/beancount/init.lua')
   -- What fzf-lua runs for Quick Open with rg, and how fzf ranks it.
-  local opts = qo.fzf_file_opts()
-  for _, key in ipairs({ 'rg_opts', 'fd_opts' }) do
-    ok(opts[key]:find('--no-require-git', 1, true), key)
-  end
+  local fzf = package.loaded['fzf-lua']
+  package.loaded['fzf-lua'] = { global = function() end }
+  local okay, err = pcall(qo.open)
+  package.loaded['fzf-lua'] = fzf
+  assert(okay, err)
+  local opts = require('fzf-lua.config').globals.global
   local list = vim.system({ 'sh', '-c', 'rg ' .. opts.rg_opts }, { text = true }):wait()
   eq(0, list.code, list.stderr)
   local lines = vim.split(list.stdout, '\n', { trimempty = true })
@@ -351,31 +317,24 @@ test('quick open: recently opened files come first', function()
   eq('init.lua\tlua/aaron/beancount', vim.split(ranked.stdout, '\n')[1])
 end)
 
-test('mru: partition and touch without sorting', function()
-  local mru = require('aaron.mru')
-  local front, rest = mru.partition({ 'a', 'b', 'c', 'd' }, { 'c', 'x', 'a', 'c' })
-  eq({ 'c', 'a' }, front)
-  eq({ 'b', 'd' }, rest)
-  front, rest = mru.partition({ { n = 'a' }, { n = 'b' } }, { 'b' }, function(t)
-    return t.n
-  end)
-  eq({ { n = 'b' } }, front)
-  eq({ { n = 'a' } }, rest)
-  eq({ 'b', 'a', 'c' }, mru.touch({ 'a', 'b', 'c' }, 'b', 5))
-  eq({ 'z', 'a' }, mru.touch({ 'a', 'b', 'c' }, 'z', 2))
-end)
-
 test('palette: recently run commands first, kept in shada', function()
   local palette = require('aaron.palette')
   local saved = vim.g.AARON_PALETTE_RECENT
   vim.g.AARON_PALETTE_RECENT = nil
   local first = palette.items(0)[1].title
   ok(first ~= 'Toggle file tree', 'not first by default')
-  palette.remember('Diagnostics list')
+  palette.remember('Toggle spell checking')
   palette.remember('Toggle file tree')
-  eq({ 'Toggle file tree', 'Diagnostics list', first }, vim.tbl_map(function(item)
+  eq({ 'Toggle file tree', 'Toggle spell checking', first }, vim.tbl_map(function(item)
     return item.title
   end, vim.list_slice(palette.items(0), 1, 3)))
+  palette.remember('Toggle spell checking')
+  eq({ 'Toggle spell checking', 'Toggle file tree' }, palette.recent(), 'moved to the front, not repeated')
+  for i = 1, 60 do
+    palette.remember('cmd ' .. i)
+  end
+  eq(50, #palette.recent(), 'at most 50 remembered')
+  palette.remember('Toggle file tree')
 
   local shada = vim.fs.joinpath(tmp, 'palette.shada')
   vim.cmd.wshada({ vim.fn.fnameescape(shada), bang = true })
@@ -416,6 +375,12 @@ test('editor tabs: open files in the tab bar, same names told apart', function()
   vim.bo.modified = true
   ok(tab_bar():find('notes.md ●', 1, true), 'unsaved changes are marked')
   vim.bo.modified = false
+  -- The tab bar calls its click handler from Vimscript, the way nvim_eval does.
+  local click = require('aaron.editors').tabline():match('%%%d+@([^@]+)@')
+  vim.api.nvim_eval(('%s(%d, 1, "l", "    ")'):format(click, bufs[1]))
+  eq(bufs[1], vim.api.nvim_get_current_buf(), 'a click shows the file')
+  vim.api.nvim_eval(('%s(%d, 1, "m", "    ")'):format(click, bufs[2]))
+  eq(' x.py  notes.md ', tab_bar(), 'a middle click closes the file')
   vim.cmd('tabnew')
   ok(tab_bar():find('tab 2/2', 1, true), 'tab pages are counted')
 end)
@@ -485,9 +450,9 @@ end)
 test('palette: formats rows as title + key', function()
   local palette = require('aaron.palette')
   eq('Abc         ,c', palette.format({ title = 'Abc', key = ',c' }, 10))
-  eq('Find files', palette.format({ title = 'Find files', key = '' }, 10))
+  eq('Find files', palette.format({ title = 'Find files' }, 10))
   local t = titles(0)
-  eq('', t['Find files'])
+  eq(require('aaron.quickopen').has_fzf() and '' or nil, t['Find files'], 'pickers only with fzf')
   eq('ge', t['Toggle file tree'])
 end)
 
@@ -680,12 +645,6 @@ test('beancount: commands appear when the project venv has beancount', function(
   -- The venv has beancount but not beancount-lsp, so no server starts.
   vim.wait(200)
   eq(0, #vim.lsp.get_clients({ bufnr = buf, name = 'beancount' }))
-
-  ok(#buf_local(buf) >= 6, 'gO, gc, gd (n and x), :BeanCalc, :BeanDoctor')
-  vim.bo.filetype = 'text'
-  eq({}, buf_local(buf), 'b:undo_ftplugin removes every map and command')
-  eq('0', vim.wo.foldexpr)
-  vim.bo.filetype = 'beancount'
 end)
 
 test('beancount: the server comes only from the project venv, never PATH', function()
@@ -842,11 +801,6 @@ test('python: :Debug and F-keys only with debugpy in the project', function()
   eq('Debug: start/continue', vim.fn.maparg('<F5>', 'n', false, true).desc)
   eq('Debug: toggle breakpoint', vim.fn.maparg('<F9>', 'n', false, true).desc)
   eq(0, vim.fn.exists(':DapContinue'), 'nvim-dap still not loaded')
-
-  local buf = vim.api.nvim_get_current_buf()
-  vim.bo.filetype = 'text'
-  eq({}, buf_local(buf), 'b:undo_ftplugin removes every map and command')
-  vim.bo.filetype = 'python'
 end)
 
 test('python: :Debug subcommands pick their configurations by name', function()
@@ -964,8 +918,8 @@ test('trust: exact paths only, symlinks resolved, errors reported', function()
     eq(false, trust.load(child), 'a listed parent does not trust a directory inside it')
     eq(true, trust.load(sub), 'listed through a symlink')
     eq('trust-sub:init ', vim.g.trust_log)
-    eq(true, trust.load(broken))
-    ok(notices[#notices].msg:find('boom', 1, true) and notices[#notices].level == vim.log.levels.ERROR)
+    local okay, err = pcall(trust.load, broken)
+    ok(not okay and tostring(err):find('boom', 1, true), 'errors propagate: ' .. tostring(err))
   end)
 end)
 
@@ -1032,6 +986,9 @@ test('session: a project started without files reopens its tabs', function()
   eq('notes.md main.beancount', start_in(dir, {}), 'restored, and not overwritten by the run with a file')
   eq('main.beancount', start_in(dir, {}, 'tabclose 1'))
   eq('main.beancount', start_in(dir, {}))
+  vim.fn.writefile({ 'not_a_command' }, file)
+  start_in(dir, {}, 'edit notes.md')
+  eq('notes.md', start_in(dir, {}), 'a session that fails to load is replaced at exit')
   eq('', start_in(plain, {}), 'not a project')
   eq(nil, vim.uv.fs_stat(require('aaron.session').file(vim.uv.fs_realpath(plain))))
   vim.fn.delete(file)
