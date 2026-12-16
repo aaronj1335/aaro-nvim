@@ -12,13 +12,12 @@
 
 local M = {}
 
-local uv = vim.uv
 local bit = require('bit')
 
 local function env_at(dir)
   for _, name in ipairs({ '.venv', 'venv' }) do
     local venv = vim.fs.joinpath(dir, name)
-    if uv.fs_stat(vim.fs.joinpath(venv, 'pyvenv.cfg')) then
+    if vim.uv.fs_stat(vim.fs.joinpath(venv, 'pyvenv.cfg')) then
       local bin = vim.fs.joinpath(venv, 'bin')
       return { root = dir, venv = venv, bin = bin, python = vim.fs.joinpath(bin, 'python') }
     end
@@ -30,15 +29,15 @@ local WRITABLE_BY_OTHERS = tonumber('022', 8)
 -- Why `env`'s tools must not run, or nil if they may.
 local function refusal(env)
   local trust = require('aaron.trust')
-  local root = uv.fs_realpath(env.root)
+  local root = vim.uv.fs_realpath(env.root)
   if not (root and trust.trusted()[root]) then
     return ('%s is not listed in %s'):format(env.root, trust.allowlist_file())
   end
   for _, path in ipairs({ env.venv, env.bin, vim.fs.joinpath(env.venv, 'pyvenv.cfg') }) do
-    local stat = uv.fs_stat(path)
+    local stat = vim.uv.fs_stat(path)
     if not stat then
       return path .. ' is missing'
-    elseif stat.uid ~= uv.getuid() and stat.uid ~= 0 then
+    elseif stat.uid ~= vim.uv.getuid() and stat.uid ~= 0 then
       return path .. ' is owned by another user'
     elseif bit.band(stat.mode, WRITABLE_BY_OTHERS) ~= 0 then
       return path .. ' is writable by group or others'
@@ -58,9 +57,9 @@ function M.env(buf)
   end
   -- Compare resolved paths: on macOS /var and /tmp are symlinks, and a
   -- symlinked $HOME would otherwise never match and ~/.venv would count.
-  dir = uv.fs_realpath(dir) or dir
-  local home = uv.os_homedir()
-  home = home and (uv.fs_realpath(home) or home)
+  dir = vim.uv.fs_realpath(dir) or dir
+  local home = vim.uv.os_homedir()
+  home = home and (vim.uv.fs_realpath(home) or home)
   while dir ~= '/' and dir ~= home do
     if home and vim.startswith(home, dir .. '/') then
       return nil -- an ancestor of $HOME
@@ -75,7 +74,7 @@ function M.env(buf)
       end
       return not why and env or nil
     end
-    if uv.fs_stat(vim.fs.joinpath(dir, '.git')) then
+    if vim.uv.fs_stat(vim.fs.joinpath(dir, '.git')) then
       return nil -- project boundary
     end
     local parent = vim.fs.dirname(dir)
@@ -88,7 +87,7 @@ end
 
 function M.exe(env, name)
   local path = env and vim.fs.joinpath(env.bin, name)
-  return path and uv.fs_access(path, 'X') and path or nil
+  return path and vim.uv.fs_access(path, 'X') and path or nil
 end
 
 -- `module` is an import name: a directory in the venv's site-packages.
