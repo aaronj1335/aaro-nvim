@@ -117,7 +117,7 @@ vim.pack.add({
 vim.pack.add({ 'https://github.com/mfussenegger/nvim-dap' }, { load = function() end })
 require('aaron.pack_check').setup()
 
-pcall(vim.cmd.colorscheme, 'nordfox')
+vim.cmd.colorscheme('nordfox')
 require('aaron.quickopen').setup()
 editors.setup()
 

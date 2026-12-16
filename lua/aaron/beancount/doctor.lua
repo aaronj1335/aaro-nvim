@@ -16,7 +16,7 @@ local function show(name, lines)
   if not (buf and vim.api.nvim_buf_is_valid(buf)) then
     buf = vim.api.nvim_create_buf(false, true)
     vim.bo[buf].bufhidden = 'wipe'
-    pcall(vim.api.nvim_buf_set_name, buf, name)
+    vim.api.nvim_buf_set_name(buf, name)
     scratch[name] = buf
   end
   vim.bo[buf].modifiable = true

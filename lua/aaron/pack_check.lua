@@ -18,8 +18,7 @@ function M.stamp_file()
 end
 
 local function due(now, stamp)
-  local ok, lines = pcall(vim.fn.readfile, stamp)
-  local last = ok and tonumber(lines[1]) or nil
+  local last = vim.fn.filereadable(stamp) == 1 and tonumber(vim.fn.readfile(stamp)[1])
   -- A date in the future means the clock was wrong when it was written.
   return not last or now - last >= M.interval or now < last
 end
@@ -31,14 +30,11 @@ function M.remote_heads(srcs, timeout_ms)
   for _, src in ipairs(srcs) do
     -- No credential prompts: a public plugin that asks for a password has
     -- moved or gone, and a prompt would hang startup.
-    local ok, job = pcall(vim.system, { 'git', 'ls-remote', '--', src, 'HEAD' }, {
+    jobs[src] = vim.system({ 'git', 'ls-remote', '--', src, 'HEAD' }, {
       text = true,
       timeout = timeout_ms,
       env = { GIT_TERMINAL_PROMPT = '0', GIT_ASKPASS = '', SSH_ASKPASS = '' },
     })
-    if ok then
-      jobs[src] = job
-    end
   end
   local heads = {}
   for src, job in pairs(jobs) do

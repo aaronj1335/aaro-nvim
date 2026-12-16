@@ -142,7 +142,6 @@ function M.setup()
   -- Neovim's own tabline redraws miss changes outside the current window,
   -- and BufDelete fires while the buffer is still listed, hence the schedule.
   vim.api.nvim_create_autocmd({ 'WinEnter', 'BufAdd', 'BufDelete', 'BufWipeout', 'OptionSet', 'BufFilePost' }, {
-    group = vim.api.nvim_create_augroup('aaron.editors', { clear = true }),
     callback = vim.schedule_wrap(function()
       vim.cmd.redrawtabline()
     end),

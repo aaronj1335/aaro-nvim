@@ -17,10 +17,7 @@ function M.run()
     local msg = vim.trim(res.stderr or '')
     return vim.notify(msg ~= '' and msg or 'BeanCalc failed', vim.log.levels.ERROR)
   end
-  local ok, out = pcall(vim.json.decode, res.stdout)
-  if not ok or type(out) ~= 'table' or type(out.line) ~= 'string' then
-    return vim.notify('BeanCalc: unexpected output: ' .. (res.stdout or ''), vim.log.levels.ERROR)
-  end
+  local out = vim.json.decode(res.stdout)
   vim.api.nvim_set_current_line(out.line)
   local reg = vim.fn.has('clipboard') == 1 and '+' or '"'
   vim.fn.setreg(reg, out.result)

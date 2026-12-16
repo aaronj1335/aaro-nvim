@@ -82,17 +82,9 @@ function M.setup_buffer(buf)
     return
   end
 
-  local function with_dap(fn)
-    local ok, dap = pcall(load)
-    if not ok then
-      return vim.notify('nvim-dap could not be loaded: ' .. tostring(dap), vim.log.levels.ERROR)
-    end
-    fn(dap)
-  end
-
   local function map(lhs, fn, desc)
     vim.keymap.set('n', lhs, function()
-      with_dap(fn)
+      fn(load())
     end, { buffer = buf, desc = desc })
   end
 
@@ -113,18 +105,17 @@ function M.setup_buffer(buf)
     if not vim.tbl_contains(subcommands, sub) then
       return vim.notify('Debug: expected one of ' .. table.concat(subcommands, ', '), vim.log.levels.ERROR)
     end
-    with_dap(function(dap)
-      local config = vim.deepcopy(configs[sub])
-      if sub == 'attach' and opts.fargs[2] then
-        local host, port = opts.fargs[2]:match('^(.-):?(%d+)$')
-        if not port then
-          return vim.notify('Debug attach: expected [host:]port', vim.log.levels.ERROR)
-        end
-        config.connect = { host = host ~= '' and host or '127.0.0.1', port = tonumber(port) }
-        config.name = ('Python: attach to debugpy on %s:%s'):format(config.connect.host, port)
+    local dap = load()
+    local config = vim.deepcopy(configs[sub])
+    if sub == 'attach' and opts.fargs[2] then
+      local host, port = opts.fargs[2]:match('^(.-):?(%d+)$')
+      if not port then
+        return vim.notify('Debug attach: expected [host:]port', vim.log.levels.ERROR)
       end
-      dap.run(config)
-    end)
+      config.connect = { host = host ~= '' and host or '127.0.0.1', port = tonumber(port) }
+      config.name = ('Python: attach to debugpy on %s:%s'):format(config.connect.host, port)
+    end
+    dap.run(config)
   end, {
     nargs = '*',
     complete = function(arglead, line)

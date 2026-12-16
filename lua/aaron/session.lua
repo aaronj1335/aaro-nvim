@@ -30,17 +30,14 @@ function M.setup()
   end
 
   local file = M.file(root)
-  local group = vim.api.nvim_create_augroup('aaron.session', { clear = true })
   local stdin = false
   vim.api.nvim_create_autocmd('StdinReadPre', {
-    group = group,
     once = true,
     callback = function()
       stdin = true
     end,
   })
   vim.api.nvim_create_autocmd('VimEnter', {
-    group = group,
     once = true,
     -- So the restored buffers get their BufRead/FileType autocommands
     -- (filetype, LSP, cursor position).
@@ -49,22 +46,16 @@ function M.setup()
       if stdin then
         return
       end
-      if vim.uv.fs_stat(file) then
-        local ok, err = pcall(vim.cmd.source, vim.fn.fnameescape(file))
-        if not ok then
-          vim.notify('Session not restored: ' .. err, vim.log.levels.WARN)
-        end
-      end
+      -- Before restoring, so a session that fails to load is replaced at exit.
       vim.api.nvim_create_autocmd('VimLeavePre', {
-        group = group,
         callback = function()
           vim.fn.mkdir(vim.fs.dirname(file), 'p')
-          local ok, err = pcall(vim.cmd.mksession, { vim.fn.fnameescape(file), bang = true })
-          if not ok then
-            vim.notify('Session not saved: ' .. err, vim.log.levels.WARN)
-          end
+          vim.cmd.mksession({ vim.fn.fnameescape(file), bang = true })
         end,
       })
+      if vim.uv.fs_stat(file) then
+        vim.cmd.source(vim.fn.fnameescape(file))
+      end
     end,
   })
 end

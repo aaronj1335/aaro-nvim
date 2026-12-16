@@ -4,12 +4,8 @@
 
 local M = {}
 
-local fzf_ok
 function M.has_fzf()
-  if fzf_ok == nil then
-    fzf_ok = vim.fn.executable('fzf') == 1 and (pcall(require, 'fzf-lua'))
-  end
-  return fzf_ok
+  return vim.fn.executable('fzf') == 1
 end
 
 -- Readable files under the cwd as relative paths, most recently used first:

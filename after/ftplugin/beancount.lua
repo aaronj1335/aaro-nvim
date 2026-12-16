@@ -13,6 +13,8 @@ end
 
 map('n', 'gO', outline.open_sidebar, 'Beancount: outline sidebar')
 
+-- In a group this file clears: :e, and reloading after an outside change,
+-- run it again.
 vim.api.nvim_create_autocmd({ 'BufWritePost', 'BufWinEnter' }, {
   group = vim.api.nvim_create_augroup('aaron.beancount.' .. buf, {}),
   buffer = buf,
