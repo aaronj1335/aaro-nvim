@@ -78,8 +78,10 @@ Sequence" so ⌘P, ⌘⇧P and ⌘/ (toggle comment) reach Neovim:
 | ⌘⇧P | `[112;10u` |
 | ⌘/ | `[47;9u` |
 
-If ⌘P still opens Print, reassign that menu item under System Settings →
-Keyboard → Keyboard Shortcuts → App Shortcuts.
+Without the ⌘/ mapping, ⌘/ runs iTerm2's View → Find Cursor, which dims the
+window and highlights the cursor. If ⌘P still opens Print, or ⌘/ still finds
+the cursor, reassign that menu item under System Settings → Keyboard →
+Keyboard Shortcuts → App Shortcuts.
 
 In `~/.zshrc`:
 
