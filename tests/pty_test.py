@@ -1,8 +1,9 @@
 """Mac shortcuts through a real terminal.
 
 Starts Neovim's TUI in a pseudo-terminal and types what iTerm2 sends: the
-CSI-u escape sequences it is configured to send for Cmd-P and Cmd-Shift-P (see
-README), checking that the <D-p> and <D-S-p>/<D-P> mappings fire and that Cmd-/
+CSI-u escape sequences it is configured to send for Cmd-P, Cmd-Shift-P and
+Cmd-Shift-O (see README), checking that the <D-p>, <D-S-p>/<D-P> and
+<D-S-o>/<D-O> mappings fire and that Cmd-/
 comments the line, and Esc-Delete for Option-Delete, checking that it deletes a
 word and stays in insert mode.
 This covers the Neovim half of the shortcuts; the iTerm2 key mappings
@@ -26,8 +27,9 @@ import time
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 CASES = [
-    ("Cmd-P", b"\x1b[112;9u", "aaron.quickopen"),
-    ("Cmd-Shift-P", b"\x1b[112;10u", "aaron.palette"),
+    ("Cmd-P", b"\x1b[112;9u", "aaron.quickopen", "open"),
+    ("Cmd-Shift-P", b"\x1b[112;10u", "aaron.palette", "open"),
+    ("Cmd-Shift-O", b"\x1b[111;10u", "aaron.quickopen", "document_symbols"),
 ]
 
 # Esc-Delete is what iTerm2 sends by default; the CSI-u form is what it sends
@@ -71,8 +73,8 @@ def run(args, keys, marker):
         stop(pid, fd)
 
 
-def fires(sequence, module, marker):
-    stub = f"lua require('{module}').open = function() vim.fn.writefile({{'fired'}}, '{marker}') end"
+def fires(sequence, module, func, marker):
+    stub = f"lua require('{module}').{func} = function() vim.fn.writefile({{'fired'}}, '{marker}') end"
     return run(["-c", stub], [sequence], marker)
 
 
@@ -137,9 +139,9 @@ def stop(pid, fd):
 def main():
     failures = 0
     with tempfile.TemporaryDirectory() as tmp:
-        for name, sequence, module in CASES:
-            marker = os.path.join(tmp, module)
-            if fires(sequence, module, marker):
+        for name, sequence, module, func in CASES:
+            marker = os.path.join(tmp, f"{module}.{func}")
+            if fires(sequence, module, func, marker):
                 print(f"ok    {name}: {sequence!r} reached the mapping", flush=True)
             else:
                 failures += 1

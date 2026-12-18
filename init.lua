@@ -86,7 +86,7 @@ end, { expr = true, desc = 'Previous completion item' })
 -- Unmapped, that falls back to <Esc> then <BS> and leaves insert mode.
 vim.keymap.set({ 'i', 'c' }, '<M-BS>', '<C-w>', { desc = 'Delete word before the cursor' })
 
--- Cmd-P / Cmd-Shift-P. iTerm2 sends CSI-u sequences for these (see README),
+-- Cmd-P / Cmd-Shift-P / Cmd-Shift-O (VS Code's Go to Symbol). iTerm2 sends CSI-u sequences for these (see README),
 -- which Neovim decodes as <D-…>. The leader versions work in any terminal.
 local function quick_open()
   require('aaron.quickopen').open()
@@ -94,10 +94,15 @@ end
 local function palette()
   require('aaron.palette').open()
 end
+local function go_to_symbol()
+  require('aaron.quickopen').document_symbols()
+end
 vim.keymap.set('n', '<D-p>', quick_open, { desc = 'Quick open' })
 vim.keymap.set('n', '<leader>p', quick_open, { desc = 'Quick open' })
 vim.keymap.set('n', '<D-S-p>', palette, { desc = 'Command palette' })
 vim.keymap.set('n', '<leader>P', palette, { desc = 'Command palette' })
+vim.keymap.set('n', '<D-S-o>', go_to_symbol, { desc = 'Go to symbol in buffer' })
+vim.keymap.set('n', '<leader>o', go_to_symbol, { desc = 'Go to symbol in buffer' })
 
 -- Cmd-/ toggles comments as in VS Code, through the built-in gc operator
 -- (hence remap). gv keeps the selection so it can be toggled back.
