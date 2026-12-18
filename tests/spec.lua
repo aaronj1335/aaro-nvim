@@ -227,7 +227,7 @@ test('options carried over from vimrc and VS Code', function()
   eq('ver:1,hor:2', vim.o.mousescroll)
 end)
 
-test('keymaps: Cmd-P, Cmd-Shift-P and their leader fallbacks', function()
+test('keymaps: Cmd-P, Cmd-Shift-P, Cmd-/ and leader fallbacks', function()
   for lhs, desc in pairs({
     ['<D-p>'] = 'Quick open',
     ['<leader>p'] = 'Quick open',
@@ -248,6 +248,9 @@ test('keymaps: Cmd-P, Cmd-Shift-P and their leader fallbacks', function()
   for _, lhs in ipairs({ '<leader>y', ',y' }) do
     eq('"+yy', vim.fn.maparg(lhs, 'n'), lhs)
     eq('"+y', vim.fn.maparg(lhs, 'x'), lhs)
+  end
+  for _, mode in ipairs({ 'n', 'x', 'i' }) do
+    eq('Toggle comment', vim.fn.maparg('<D-/>', mode, false, true).desc, '<D-/> ' .. mode)
   end
   for _, mode in ipairs({ 'i', 'c' }) do
     eq(vim.keycode('<C-w>'), vim.keycode(vim.fn.maparg('<M-BS>', mode)), '<M-BS> ' .. mode)
