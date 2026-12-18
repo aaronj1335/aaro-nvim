@@ -5,7 +5,8 @@ CSI-u escape sequences it is configured to send for Cmd-P and Cmd-Shift-P (see
 README), checking that the <D-p> and <D-S-p>/<D-P> mappings fire and that Cmd-/
 comments the line, and Esc-Delete for Option-Delete, checking that it deletes a
 word and stays in insert mode.
-Also <CR> accepting the autocomplete popup, which only opens for typed keys.
+Also <CR> and <Tab> accepting the autocomplete popup, which only opens for
+typed keys.
 This covers the Neovim half of the shortcuts; the iTerm2 key mappings
 themselves need a manual check.
 
@@ -36,6 +37,13 @@ CASES = [
 WORD_DELETES = [
     ("Option-Delete", b"\x1b\x7f"),
     ("Option-Delete (CSI u)", b"\x1b[127;3u"),
+]
+
+# The popup offers only "foobar", so <Down> highlights it.
+ACCEPTS = [
+    ("Enter", [b"\r"]),
+    ("Tab", [b"\t"]),
+    ("Down, Enter", [b"\x1b[B", b"\r"]),
 ]
 
 
@@ -106,15 +114,16 @@ def comments_line(keys, path):
         return f.read().rstrip("\n")
 
 
-def enter_accepts(path):
-    """The second line after typing "foo<CR>" under "foobar", then "x" and <CR>.
+def accepts(path, keys):
+    """The second line after typing "foo", keys, then "x" and <CR> under "foobar".
 
-    The first <CR> should take the top item, the second (no popup) a new line.
+    Keys should accept a completion item; the <CR> (no popup) makes a new line.
     """
     with open(path, "w") as f:
         f.write("foobar\n")
     done = path + ".done"
-    if not run([path], [b"Gofoo", b"\r", b"x\r", b"\x1b:w " + done.encode() + b"\r"], done):
+    typed = [b"Gofoo", *keys, b"x\r", b"\x1b:w " + done.encode() + b"\r"]
+    if not run([path], typed, done):
         return None
     with open(done) as f:
         return f.read().split("\n")[1:3]
@@ -173,12 +182,13 @@ def main():
             else:
                 failures += 1
                 print(f"FAIL  {name}: left {text!r}, not '-- foo'", flush=True)
-        lines = enter_accepts(os.path.join(tmp, "enter.txt"))
-        if lines == ["foobarx", ""]:
-            print("ok    Enter: accepted the top completion item", flush=True)
-        else:
-            failures += 1
-            print(f"FAIL  Enter: left {lines!r}, not ['foobarx', '']", flush=True)
+        for i, (name, keys) in enumerate(ACCEPTS):
+            lines = accepts(os.path.join(tmp, f"accept{i}.txt"), keys)
+            if lines == ["foobarx", ""]:
+                print(f"ok    {name}: accepted the completion item", flush=True)
+            else:
+                failures += 1
+                print(f"FAIL  {name}: left {lines!r}, not ['foobarx', '']", flush=True)
     return 1 if failures else 0
 
 
