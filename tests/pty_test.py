@@ -2,8 +2,9 @@
 
 Starts Neovim's TUI in a pseudo-terminal and types what iTerm2 sends: the
 CSI-u escape sequences it is configured to send for Cmd-P and Cmd-Shift-P (see
-README), checking that the <D-p> and <D-S-p>/<D-P> mappings fire, and Esc-Delete
-for Option-Delete, checking that it deletes a word and stays in insert mode.
+README), checking that the <D-p> and <D-S-p>/<D-P> mappings fire and that Cmd-/
+comments the line, and Esc-Delete for Option-Delete, checking that it deletes a
+word and stays in insert mode.
 This covers the Neovim half of the shortcuts; the iTerm2 key mappings
 themselves need a manual check.
 
@@ -86,6 +87,24 @@ def deletes_word(sequence, path):
         return f.read().rstrip("\n")
 
 
+COMMENTS = [
+    ("Cmd-/ (normal)", [b"\x1b[47;9u"]),
+    ("Cmd-/ (visual)", [b"V", b"\x1b[47;9u", b"\x1b"]),
+    ("Cmd-/ (insert)", [b"A", b"\x1b[47;9u", b"\x1b"]),
+]
+
+
+def comments_line(keys, path):
+    """The text left after typing keys in a Lua file holding "foo"."""
+    with open(path, "w") as f:
+        f.write("foo\n")
+    marker = path + ".done"
+    if not run([path], [*keys, f":w | w {marker}\r".encode()], marker):
+        return None
+    with open(path) as f:
+        return f.read().rstrip("\n")
+
+
 def stop(pid, fd):
     """Quit Neovim, escalating to SIGTERM and SIGKILL.
 
@@ -132,6 +151,13 @@ def main():
             else:
                 failures += 1
                 print(f"FAIL  {name}: {sequence!r} left {text!r}, not 'foo baz'", flush=True)
+        for i, (name, keys) in enumerate(COMMENTS):
+            text = comments_line(keys, os.path.join(tmp, f"comment{i}.lua"))
+            if text == "-- foo":
+                print(f"ok    {name}: commented the line", flush=True)
+            else:
+                failures += 1
+                print(f"FAIL  {name}: left {text!r}, not '-- foo'", flush=True)
     return 1 if failures else 0
 
 

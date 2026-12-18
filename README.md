@@ -70,12 +70,13 @@ fresh.
 ## iTerm2, zsh and git
 
 Under Profiles → Keys → Key Mappings, add these with the action "Send Escape
-Sequence" so ⌘P and ⌘⇧P reach Neovim:
+Sequence" so ⌘P, ⌘⇧P and ⌘/ (toggle comment) reach Neovim:
 
 | Shortcut | Escape sequence |
 |---|---|
 | ⌘P | `[112;9u` |
 | ⌘⇧P | `[112;10u` |
+| ⌘/ | `[47;9u` |
 
 If ⌘P still opens Print, reassign that menu item under System Settings →
 Keyboard → Keyboard Shortcuts → App Shortcuts.
@@ -87,11 +88,12 @@ export EDITOR=nvim
 export MANPAGER='nvim +Man!'
 alias vim=nvim
 
-# The ⌘P/⌘⇧P mappings apply at the shell prompt too; ignore them there.
+# The ⌘P/⌘⇧P/⌘/ mappings apply at the shell prompt too; ignore them there.
 _noop() {}
 zle -N _noop
 bindkey '^[[112;9u' _noop
 bindkey '^[[112;10u' _noop
+bindkey '^[[47;9u' _noop
 ```
 
 ```bash

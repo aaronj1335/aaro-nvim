@@ -99,6 +99,12 @@ vim.keymap.set('n', '<leader>p', quick_open, { desc = 'Quick open' })
 vim.keymap.set('n', '<D-S-p>', palette, { desc = 'Command palette' })
 vim.keymap.set('n', '<leader>P', palette, { desc = 'Command palette' })
 
+-- Cmd-/ toggles comments as in VS Code, through the built-in gc operator
+-- (hence remap). gv keeps the selection so it can be toggled back.
+vim.keymap.set('n', '<D-/>', 'gcc', { remap = true, desc = 'Toggle comment' })
+vim.keymap.set('x', '<D-/>', 'gcgv', { remap = true, desc = 'Toggle comment' })
+vim.keymap.set('i', '<D-/>', '<C-o>gcc', { remap = true, desc = 'Toggle comment' })
+
 -- Plugins --------------------------------------------------------------------
 -- Pinned by nvim-pack-lock.json (commit it). None of them builds native code.
 
