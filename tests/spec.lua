@@ -470,11 +470,10 @@ test('editor tabs: a typed :q closes the tab, keeping the sidebar', function()
   eq(2, #editors.list(), 'unsaved changes are not discarded')
   type_keys(':q!<CR>')
   eq({ bufs[1] }, editors.list(), ':q! discards them')
-  type_keys(':q<CR>')
-  eq({ tree }, vim.api.nvim_tabpage_list_wins(0), 'from the last tab, :q closes the window as usual')
+  -- From here :q would quit; see the next tests.
 end)
 
-test('editor tabs: :q closes a window in the sidebar or with the tab bar hidden', function()
+test('editor tabs: with tabs open, :q closes the tree, and any window with the tab bar hidden', function()
   local bufs = open_editors({ fixtures .. '/main.beancount', fixtures .. '/notes.md' })
   local editors = require('aaron.editors')
   vim.cmd('Lexplore')
@@ -491,25 +490,34 @@ test('editor tabs: :q closes a window in the sidebar or with the tab bar hidden'
   eq(bufs, editors.list())
 end)
 
-test('editor tabs: :q from the last tab quits', function()
+test('editor tabs: with one tab left, :q quits, even from the tree', function()
   local dir = vim.fn.tempname()
   vim.fn.mkdir(dir, 'p')
   vim.fn.writefile({ 'a' }, dir .. '/a.md')
   vim.fn.writefile({ 'b' }, dir .. '/b.md')
-  local res = vim
-    .system({
-      vim.v.progpath,
-      '--headless',
-      '-u',
-      repo .. '/init.lua',
-      'a.md',
-      'b.md',
-      '-c',
-      [[call feedkeys(":q\r:lua io.stdout:write('<' .. vim.fn.expand('%:t') .. '>')\r:q\r", "t")]],
-    }, { cwd = dir, text = true })
-    :wait(30000)
-  eq(0, res.code, 'exited')
-  eq('<b.md>', res.stdout, 'the first :q closed a.md')
+  -- Starts nvim on a.md and `args` and types `keys`. Returns '' if it quit,
+  -- else the current file and the number of windows.
+  local function typed(args, keys)
+    local argv = { vim.v.progpath, '--headless', '-u', repo .. '/init.lua', 'a.md' }
+    vim.list_extend(argv, args)
+    local report = [[:lua io.stdout:write(vim.fn.expand('%:t') .. ' ' .. #vim.api.nvim_list_wins())\r:qa!\r]]
+    vim.list_extend(argv, { '-c', ('call feedkeys("%s%s", "t")'):format(keys, report) })
+    local res = vim.system(argv, { cwd = dir, text = true }):wait(30000)
+    eq(0, res.code, 'exit code for ' .. keys)
+    return res.stdout
+  end
+  local tree = { '-c', 'Lexplore', '-c', 'wincmd p' }
+  eq('b.md 1', typed({ 'b.md' }, [[:q\r]]), 'closes the first of two tabs')
+  eq('', typed({ 'b.md' }, [[:q\r:q\r]]), 'then quits')
+  eq('', typed(tree, [[:q\r]]), 'quits from the file with the tree open')
+  eq('', typed({ '-c', 'Lexplore' }, [[:q\r]]), 'quits from the tree')
+  eq('', typed({ '-c', 'help', '-c', 'wincmd p' }, [[:q\r]]), 'quits from the file with help open')
+  eq('a.md 1', typed({ '-c', 'help' }, [[:q\r]]), 'closes help')
+  eq('a.md 1', typed({ '-c', 'split' }, [[:q\r]]), 'closes a split')
+  eq('a.md 1', typed(vim.list_extend({ '-c', 'tab split' }, tree), [[:q\r]]), 'closes the tab page if there are more')
+  local modified = vim.list_extend({ '-c', 'set modified' }, tree)
+  eq('a.md 2', typed(modified, [[:q\r]]), 'unsaved changes are not discarded')
+  eq('', typed(modified, [[:q!\r]]), ':q! discards them')
 end)
 
 test('editor tabs: Quick Open from the sidebar opens in the editor window', function()
