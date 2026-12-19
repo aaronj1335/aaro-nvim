@@ -111,6 +111,7 @@ ledger.
 | Key | Action |
 |---|---|
 | `gt` / `gT` | Next / previous tab |
+| `g>` / `g<` | Move the tab right / left (the order is kept in the session) |
 | `gw` | Close the tab (refused if it has unsaved changes) |
 | click / middle-click | Show / close a tab |
 

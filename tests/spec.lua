@@ -238,6 +238,8 @@ test('keymaps: Cmd-P, Cmd-Shift-P, Cmd-/ and leader fallbacks', function()
     ['<leader>h'] = 'Show diagnostics under the cursor',
     gt = 'Next editor tab',
     gT = 'Previous editor tab',
+    ['g<'] = 'Move editor tab left',
+    ['g>'] = 'Move editor tab right',
     ['<leader>w'] = 'Close editor tab',
   }) do
     eq(desc, vim.fn.maparg(lhs, 'n', false, true).desc, lhs)
@@ -416,6 +418,25 @@ test('editor tabs: gt/gT cycle and <leader>w closes, keeping the sidebar', funct
   vim.bo.modified = false
 end)
 
+test('editor tabs: g< and g> move the tab; gt and closing follow the new order', function()
+  local bufs = open_editors({ fixtures .. '/main.beancount', fixtures .. '/broken.beancount', fixtures .. '/notes.md' })
+  local editors = require('aaron.editors')
+  vim.cmd.normal('g<')
+  eq(' main.beancount  notes.md  broken.beancount ', tab_bar())
+  vim.cmd.normal('5g<')
+  eq({ bufs[3], bufs[1], bufs[2] }, editors.list(), 'stops at the left end')
+  editors.cycle(1)
+  eq(bufs[1], vim.api.nvim_get_current_buf(), 'gt walks the new order')
+  vim.cmd.normal('g>')
+  eq({ bufs[3], bufs[2], bufs[1] }, editors.list())
+  vim.cmd.normal('g>')
+  eq({ bufs[3], bufs[2], bufs[1] }, editors.list(), 'stops at the right end')
+  vim.cmd.edit(vim.fn.tempname())
+  eq({ bufs[3], bufs[2], bufs[1], vim.api.nvim_get_current_buf() }, editors.list(), 'a new file goes last')
+  editors.close()
+  eq(bufs[1], vim.api.nvim_get_current_buf(), 'closing shows the neighbor in the new order')
+end)
+
 test('editor tabs: Quick Open from the sidebar opens in the editor window', function()
   open_editors({ fixtures .. '/notes.md' })
   local editor = vim.api.nvim_get_current_win()
@@ -457,6 +478,7 @@ test('palette: formats rows as title + key', function()
   local t = titles(0)
   eq(require('aaron.quickopen').has_fzf() and '' or nil, t['Find files'], 'pickers only with fzf')
   eq('ge', t['Toggle file tree'])
+  eq('g<', t['Move editor tab left'], 'a plain <, not <lt>')
 end)
 
 -- Beancount: outline ---------------------------------------------------------
@@ -1025,6 +1047,30 @@ test('session: the file tree comes back as a tree that :Lexplore toggles', funct
   eq('markdown:notes.md at markdown', start('Lexplore'), 'the restored tree toggles closed')
   start('Lexplore | vertical resize 35')
   eq(tree .. 'netrw', start(), 'focus stays in the tree')
+  vim.fn.delete(file)
+end)
+
+test('session: moved tabs keep their order', function()
+  local dir = project('session-order')
+  local file = require('aaron.session').file(vim.uv.fs_realpath(dir))
+  vim.fn.delete(file)
+
+  -- Returns the files in the tab bar.
+  local function start(cmd)
+    local argv = { vim.v.progpath, '--headless', '-u', repo .. '/init.lua', '-c',
+      'autocmd VimEnter * ++once ++nested ' .. (cmd and cmd .. ' | ' or '') .. 'lua _G.report()', '-c',
+      [[lua function _G.report()
+        io.stdout:write(table.concat(vim.tbl_map(function(buf)
+          return vim.fs.basename(vim.api.nvim_buf_get_name(buf))
+        end, require('aaron.editors').list()), ' '))
+        vim.cmd('qa')
+      end]] }
+    return vim.system(argv, { cwd = dir, text = true }):wait(30000).stdout
+  end
+
+  local moved = 'notes.md main.beancount broken.beancount'
+  eq(moved, start('edit main.beancount | edit broken.beancount | edit notes.md | exe "normal 2g<"'))
+  eq(moved, start(), 'restored')
   vim.fn.delete(file)
 end)
 

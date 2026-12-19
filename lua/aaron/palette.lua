@@ -74,7 +74,8 @@ local function add_keymaps(maps, out)
       local keys = map.lhsraw or vim.keycode(lhs)
       out[#out + 1] = {
         title = map.desc,
-        key = vim.fn.keytrans(keys),
+        -- keytrans writes a plain < as <lt> (g< would read g<lt>).
+        key = (vim.fn.keytrans(keys):gsub('<lt>', '<')),
         run = function()
           vim.api.nvim_feedkeys(keys, 'm', false)
         end,

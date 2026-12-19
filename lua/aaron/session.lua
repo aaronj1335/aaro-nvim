@@ -101,10 +101,16 @@ function M.setup()
           local trees = close_trees()
           vim.fn.mkdir(vim.fs.dirname(file), 'p')
           vim.cmd.mksession({ vim.fn.fnameescape(file), bang = true })
-          if #trees > 0 then
-            local line = "lua require('aaron.session').reopen_trees(%s)"
-            vim.fn.writefile({ line:format(vim.inspect(trees, { newline = ' ', indent = '' })) }, file, 'a')
+          local function call(fn, arg)
+            return ('lua %s(%s)'):format(fn, vim.inspect(arg, { newline = ' ', indent = '' }))
           end
+          -- :mksession lists buffers by number, which loses moved tabs' order.
+          local names = vim.tbl_map(vim.api.nvim_buf_get_name, require('aaron.editors').list())
+          local lines = { call("require('aaron.editors').restore_order", names) }
+          if #trees > 0 then
+            lines[#lines + 1] = call("require('aaron.session').reopen_trees", trees)
+          end
+          vim.fn.writefile(lines, file, 'a')
         end,
       })
       if vim.uv.fs_stat(file) then

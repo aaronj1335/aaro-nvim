@@ -25,12 +25,16 @@ function M.focus_editor()
   end
 end
 
+-- Tabs that have been moved (or restored from a session), in tab bar order.
+-- The rest follow by buffer number, so a newly opened file goes at the end.
+local order = {}
+
 -- An unnamed buffer only counts while it has changes or is shown, so the empty
 -- buffer Neovim starts with disappears once you open a file.
 function M.list()
   local win = editor_win()
   local shown = win and vim.api.nvim_win_get_buf(win)
-  return vim
+  local bufs = vim
     .iter(vim.api.nvim_list_bufs())
     :filter(function(buf)
       return vim.bo[buf].buflisted
@@ -38,6 +42,14 @@ function M.list()
         and (vim.api.nvim_buf_get_name(buf) ~= '' or vim.bo[buf].modified or buf == shown)
     end)
     :totable()
+  local pos = {}
+  for i, buf in ipairs(order) do
+    pos[buf] = i
+  end
+  table.sort(bufs, function(a, b)
+    return (pos[a] or #order + a) < (pos[b] or #order + b)
+  end)
+  return bufs
 end
 
 -- File names, with just enough parent directories to tell equal names apart.
@@ -100,6 +112,34 @@ function M.cycle(step)
     end
   end
   show(bufs[(idx - 1 + step) % #bufs + 1])
+end
+
+-- Like VS Code's Move Editor Left/Right, it stops at either end.
+function M.move(step)
+  local bufs = M.list()
+  local win = editor_win()
+  local idx = win and vim.fn.index(bufs, vim.api.nvim_win_get_buf(win)) + 1 or 0
+  if idx == 0 then
+    return
+  end
+  local buf = table.remove(bufs, idx)
+  table.insert(bufs, math.max(1, math.min(#bufs + 1, idx + step)), buf)
+  order = bufs
+  vim.cmd.redrawtabline()
+end
+
+-- Puts the tabs for the files in `names` first, in that order.
+function M.restore_order(names)
+  local by_name = {}
+  for _, buf in ipairs(M.list()) do
+    by_name[vim.api.nvim_buf_get_name(buf)] = buf
+  end
+  order = vim
+    .iter(names)
+    :map(function(name)
+      return by_name[name]
+    end)
+    :totable()
 end
 
 -- Windows showing `buf` switch to its neighbor in the tab bar (or an empty

@@ -74,6 +74,13 @@ end, { desc = 'Next editor tab' })
 vim.keymap.set('n', 'gT', function()
   editors.cycle(-vim.v.count1)
 end, { desc = 'Previous editor tab' })
+-- g< replaces the built-in "show the last command's output again".
+vim.keymap.set('n', 'g<', function()
+  editors.move(-vim.v.count1)
+end, { desc = 'Move editor tab left' })
+vim.keymap.set('n', 'g>', function()
+  editors.move(vim.v.count1)
+end, { desc = 'Move editor tab right' })
 vim.keymap.set('n', '<leader>w', editors.close, { desc = 'Close editor tab' })
 -- VS Code's hover: the full message, which virtual text cuts to one line.
 vim.keymap.set('n', '<leader>h', vim.diagnostic.open_float, { desc = 'Show diagnostics under the cursor' })
