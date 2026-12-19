@@ -227,13 +227,16 @@ test('options carried over from vimrc and VS Code', function()
   eq('ver:1,hor:2', vim.o.mousescroll)
 end)
 
-test('keymaps: Cmd-P, Cmd-Shift-P, Cmd-/ and leader fallbacks', function()
+test('keymaps: Cmd-P, Cmd-Shift-P, Cmd-Shift-O, Cmd-/ and leader fallbacks', function()
   for lhs, desc in pairs({
     ['<D-p>'] = 'Quick open',
     ['<leader>p'] = 'Quick open',
     ['<D-S-p>'] = 'Command palette',
     ['<D-P>'] = 'Command palette',
     ['<leader>P'] = 'Command palette',
+    ['<D-S-o>'] = 'Go to symbol in buffer',
+    ['<D-O>'] = 'Go to symbol in buffer',
+    ['<leader>o'] = 'Go to symbol in buffer',
     ['<leader>e'] = 'Toggle file tree',
     ['<leader>h'] = 'Show diagnostics under the cursor',
     gt = 'Next editor tab',
