@@ -42,7 +42,8 @@ vim.o.smoothscroll = true
 vim.o.modeline = false
 
 -- Completion: popup as you type from buffer words (and LSP, see LspAttach),
--- nothing inserted until you pick an item (<Tab>/<S-Tab>, <C-y> to accept).
+-- nothing inserted until you accept an item with <CR> or <Tab> (or <C-y>);
+-- <Up>/<Down> move through the items.
 vim.o.autocomplete = true
 vim.o.complete = '.^5,w^5,b^5,u^5'
 vim.o.completeopt = 'menuone,noselect,popup,fuzzy'
@@ -76,12 +77,17 @@ end, { desc = 'Previous editor tab' })
 vim.keymap.set('n', '<leader>w', editors.close, { desc = 'Close editor tab' })
 -- VS Code's hover: the full message, which virtual text cuts to one line.
 vim.keymap.set('n', '<leader>h', vim.diagnostic.open_float, { desc = 'Show diagnostics under the cursor' })
-vim.keymap.set('i', '<Tab>', function()
-  return vim.fn.pumvisible() == 1 and '<C-n>' or '<Tab>'
-end, { expr = true, desc = 'Next completion item' })
-vim.keymap.set('i', '<S-Tab>', function()
-  return vim.fn.pumvisible() == 1 and '<C-p>' or '<S-Tab>'
-end, { expr = true, desc = 'Previous completion item' })
+-- <CR> and <Tab> accept, as in VS Code. 'autocomplete' forces 'completeopt'
+-- noselect, so nothing is highlighted until <Down>; with nothing highlighted,
+-- they take the top item, which VS Code would have preselected.
+for _, key in ipairs({ '<CR>', '<Tab>' }) do
+  vim.keymap.set('i', key, function()
+    if vim.fn.pumvisible() == 0 then
+      return key
+    end
+    return vim.fn.complete_info({ 'selected' }).selected == -1 and '<C-n><C-y>' or '<C-y>'
+  end, { expr = true, desc = 'Accept completion item' })
+end
 -- macOS terminals send Esc-Delete for ⌥⌫, which Neovim reads as <M-BS>.
 -- Unmapped, that falls back to <Esc> then <BS> and leaves insert mode.
 vim.keymap.set({ 'i', 'c' }, '<M-BS>', '<C-w>', { desc = 'Delete word before the cursor' })
