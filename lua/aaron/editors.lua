@@ -7,12 +7,16 @@ local function is_file(buf)
   return vim.bo[buf].buftype == '' and vim.bo[buf].filetype ~= 'netrw'
 end
 
+local function is_editor(win)
+  return vim.api.nvim_win_get_config(win).relative == '' and is_file(vim.api.nvim_win_get_buf(win))
+end
+
 -- The window files open in: the current or previous window, else any in this
--- tab page, as long as it shows a file and isn't a float.
+-- tab page.
 local function editor_win()
   local prev = vim.fn.win_getid(vim.fn.winnr('#'))
   for _, win in ipairs({ vim.api.nvim_get_current_win(), prev, unpack(vim.api.nvim_tabpage_list_wins(0)) }) do
-    if vim.api.nvim_win_get_config(win).relative == '' and is_file(vim.api.nvim_win_get_buf(win)) then
+    if is_editor(win) then
       return win
     end
   end
@@ -171,10 +175,11 @@ local function tab_bar_shown()
   return show == 2 or (show == 1 and #vim.api.nvim_list_tabpages() > 1)
 end
 
--- A typed :q in a file closes its tab, as in VSCodeVim, and quits (or closes
--- the window) as usual from the last tab, when the tab bar is hidden, or
--- outside a file. :2q, scripts and <Cmd> mappings keep the built-in :quit.
-local function quit_closes_tab()
+-- A typed :q closes the file's tab, as in VSCodeVim. With at most one tab,
+-- :q in the file or the file tree quits: sidebars and help aren't tabs.
+-- Anywhere else (help, an outline, a split, the tree with tabs open), with the
+-- tab bar hidden, and for :2q, scripts and <Cmd> mappings, :quit is built in.
+local function typed_quit()
   if vim.v.event.abort then
     return
   end
@@ -183,18 +188,28 @@ local function quit_closes_tab()
     return
   end
   local buf, bufs = vim.api.nvim_get_current_buf(), M.list()
-  if #bufs < 2 or not vim.list_contains(bufs, buf) or editor_win() ~= vim.api.nvim_get_current_win() then
+  local in_editor = is_editor(vim.api.nvim_get_current_win()) and vim.list_contains(bufs, buf)
+  local editors = vim.tbl_filter(is_editor, vim.api.nvim_tabpage_list_wins(0))
+  local close = in_editor and #bufs > 1
+  local quit = (in_editor or buf == vim.t.netrw_lexbufnr) and #bufs <= 1 and #editors <= 1
+  if not close and not quit then
     return
   end
   -- vim.v.event is a copy, so setting a key on it from Lua does nothing.
   vim.cmd('let v:event.abort = v:true')
-  if cmd.bang or not vim.bo[buf].modified then
-    M.close(buf, cmd.bang)
-  else
+  if vim.bo[buf].modified and not cmd.bang then
     -- Scheduled, since a message now is cleared along with the command line.
     vim.schedule(function()
       vim.notify('E37: No write since last change (add ! to override)', vim.log.levels.ERROR)
     end)
+  elseif quit then
+    -- :quitall rather than closing the tree first, so the session reopens it.
+    -- Typed after the command line closes, so its errors (unsaved changes in
+    -- another file) show.
+    local ex = #vim.api.nvim_list_tabpages() > 1 and 'tabclose' or 'quitall'
+    vim.api.nvim_feedkeys(vim.keycode(('<Cmd>%s%s<CR>'):format(ex, cmd.bang and '!' or '')), 'in', false)
+  else
+    M.close(buf, cmd.bang)
   end
 end
 
@@ -219,7 +234,7 @@ function M.setup()
       vim.cmd.redrawtabline()
     end),
   })
-  vim.api.nvim_create_autocmd('CmdlineLeave', { pattern = ':', callback = quit_closes_tab })
+  vim.api.nvim_create_autocmd('CmdlineLeave', { pattern = ':', callback = typed_quit })
 end
 
 return M

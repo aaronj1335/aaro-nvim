@@ -113,7 +113,7 @@ ledger.
 | `gt` / `gT` | Next / previous tab |
 | `g>` / `g<` | Move the tab right / left (the order is kept in the session) |
 | `gw` | Close the tab (refused if it has unsaved changes) |
-| `:q` | Close the tab; from the last tab, quit (`:q!` discards changes) |
+| `:q` | Close the tab; with one tab left, quit, even from the file tree (`:q!` discards changes) |
 | click / middle-click | Show / close a tab |
 
 ## Staying up to date
