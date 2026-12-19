@@ -440,6 +440,78 @@ test('editor tabs: g< and g> move the tab; gt and closing follow the new order',
   eq(bufs[1], vim.api.nvim_get_current_buf(), 'closing shows the neighbor in the new order')
 end)
 
+-- Only a typed command line fires CmdlineLeave. Headless, Neovim echoes it to
+-- stderr without ending the line.
+local function type_keys(keys)
+  vim.api.nvim_feedkeys(vim.keycode(keys), 'xt', false)
+  io.stderr:write('\n')
+end
+
+test('editor tabs: a typed :q closes the tab, keeping the sidebar', function()
+  local bufs = open_editors({ fixtures .. '/main.beancount', fixtures .. '/broken.beancount', fixtures .. '/notes.md' })
+  vim.cmd('Lexplore')
+  local tree = vim.api.nvim_get_current_win()
+  vim.cmd('wincmd p')
+  local editor = vim.api.nvim_get_current_win()
+  local editors = require('aaron.editors')
+  type_keys(':q<CR>')
+  eq({ bufs[1], bufs[2] }, editors.list())
+  eq(bufs[2], vim.api.nvim_win_get_buf(editor), 'shows the neighbor')
+  eq({ tree, editor }, vim.api.nvim_tabpage_list_wins(0), 'keeps the layout')
+  eq('q', vim.fn.histget(':', -1), 'history has the :q as typed')
+  type_keys(':q<Esc>')
+  eq(2, #editors.list(), 'a canceled :q does nothing')
+  vim.bo.modified = true
+  local notices = capture_notices(function()
+    type_keys(':quit<CR>')
+    vim.wait(50)
+  end)
+  eq({ { msg = 'E37: No write since last change (add ! to override)', level = vim.log.levels.ERROR } }, notices)
+  eq(2, #editors.list(), 'unsaved changes are not discarded')
+  type_keys(':q!<CR>')
+  eq({ bufs[1] }, editors.list(), ':q! discards them')
+  type_keys(':q<CR>')
+  eq({ tree }, vim.api.nvim_tabpage_list_wins(0), 'from the last tab, :q closes the window as usual')
+end)
+
+test('editor tabs: :q closes a window in the sidebar or with the tab bar hidden', function()
+  local bufs = open_editors({ fixtures .. '/main.beancount', fixtures .. '/notes.md' })
+  local editors = require('aaron.editors')
+  vim.cmd('Lexplore')
+  type_keys(':q<CR>')
+  eq(1, #vim.api.nvim_tabpage_list_wins(0), 'closes the tree')
+  vim.cmd('split')
+  vim.o.showtabline = 0
+  type_keys(':q<CR>')
+  vim.o.showtabline = 2
+  eq(1, #vim.api.nvim_tabpage_list_wins(0), 'closes the split')
+  vim.cmd('split')
+  type_keys(':2q<CR>')
+  eq(1, #vim.api.nvim_tabpage_list_wins(0), ':2q closes window 2')
+  eq(bufs, editors.list())
+end)
+
+test('editor tabs: :q from the last tab quits', function()
+  local dir = vim.fn.tempname()
+  vim.fn.mkdir(dir, 'p')
+  vim.fn.writefile({ 'a' }, dir .. '/a.md')
+  vim.fn.writefile({ 'b' }, dir .. '/b.md')
+  local res = vim
+    .system({
+      vim.v.progpath,
+      '--headless',
+      '-u',
+      repo .. '/init.lua',
+      'a.md',
+      'b.md',
+      '-c',
+      [[call feedkeys(":q\r:lua io.stdout:write('<' .. vim.fn.expand('%:t') .. '>')\r:q\r", "t")]],
+    }, { cwd = dir, text = true })
+    :wait(30000)
+  eq(0, res.code, 'exited')
+  eq('<b.md>', res.stdout, 'the first :q closed a.md')
+end)
+
 test('editor tabs: Quick Open from the sidebar opens in the editor window', function()
   open_editors({ fixtures .. '/notes.md' })
   local editor = vim.api.nvim_get_current_win()

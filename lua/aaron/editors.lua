@@ -143,14 +143,15 @@ function M.restore_order(names)
 end
 
 -- Windows showing `buf` switch to its neighbor in the tab bar (or an empty
--- buffer), so closing a file never closes a window.
-function M.close(buf)
+-- buffer), so closing a file never closes a window. `force` discards unsaved
+-- changes.
+function M.close(buf, force)
   local win = editor_win()
   buf = buf or (win and vim.api.nvim_win_get_buf(win))
   if not buf then
     return
   end
-  if vim.bo[buf].modified then
+  if vim.bo[buf].modified and not force then
     vim.notify('Unsaved changes in ' .. vim.fn.bufname(buf), vim.log.levels.ERROR)
     return
   end
@@ -161,7 +162,39 @@ function M.close(buf)
     vim.api.nvim_win_set_buf(w, neighbor)
   end
   if vim.api.nvim_buf_is_valid(buf) then
-    vim.cmd.bdelete(buf)
+    vim.cmd.bdelete({ buf, bang = force })
+  end
+end
+
+local function tab_bar_shown()
+  local show = vim.o.showtabline
+  return show == 2 or (show == 1 and #vim.api.nvim_list_tabpages() > 1)
+end
+
+-- A typed :q in a file closes its tab, as in VSCodeVim, and quits (or closes
+-- the window) as usual from the last tab, when the tab bar is hidden, or
+-- outside a file. :2q, scripts and <Cmd> mappings keep the built-in :quit.
+local function quit_closes_tab()
+  if vim.v.event.abort then
+    return
+  end
+  local ok, cmd = pcall(vim.api.nvim_parse_cmd, vim.fn.getcmdline(), {})
+  if not ok or cmd.cmd ~= 'quit' or cmd.range or cmd.nextcmd ~= '' or not tab_bar_shown() then
+    return
+  end
+  local buf, bufs = vim.api.nvim_get_current_buf(), M.list()
+  if #bufs < 2 or not vim.list_contains(bufs, buf) or editor_win() ~= vim.api.nvim_get_current_win() then
+    return
+  end
+  -- vim.v.event is a copy, so setting a key on it from Lua does nothing.
+  vim.cmd('let v:event.abort = v:true')
+  if cmd.bang or not vim.bo[buf].modified then
+    M.close(buf, cmd.bang)
+  else
+    -- Scheduled, since a message now is cleared along with the command line.
+    vim.schedule(function()
+      vim.notify('E37: No write since last change (add ! to override)', vim.log.levels.ERROR)
+    end)
   end
 end
 
@@ -186,6 +219,7 @@ function M.setup()
       vim.cmd.redrawtabline()
     end),
   })
+  vim.api.nvim_create_autocmd('CmdlineLeave', { pattern = ':', callback = quit_closes_tab })
 end
 
 return M
