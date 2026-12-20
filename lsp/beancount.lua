@@ -9,6 +9,16 @@ local project = require('aaron.project')
 -- starts in a later event-loop turn, when another buffer may be current.
 local opened_from = {}
 
+-- Dropped: the server's own "inference" check balances each currency's
+-- units on their own, ignoring cost and price, so it flags valid trades
+-- like `10 GOOG {100 USD}` against `-1000 USD`. The "pyo3" diagnostics
+-- come from Beancount itself (what bean-check reports) and are kept.
+local function keep_diagnostics(list)
+  return vim.tbl_filter(function(d)
+    return d.source ~= 'beancount (inference)'
+  end, list)
+end
+
 return {
   filetypes = { 'beancount' },
 
@@ -27,17 +37,25 @@ return {
   cmd = project.lsp_cmd('beancount-lsp'),
 
   handlers = {
-    -- Dropped: the server's own "inference" check balances each currency's
-    -- units on their own, ignoring cost and price, so it flags valid trades
-    -- like `10 GOOG {100 USD}` against `-1000 USD`. The "pyo3" diagnostics
-    -- come from Beancount itself (what bean-check reports) and are kept.
     ['textDocument/publishDiagnostics'] = function(err, result, ctx)
-      if result then
-        result.diagnostics = vim.tbl_filter(function(d)
-          return d.source ~= 'beancount (inference)'
-        end, result.diagnostics)
+      if result and result.diagnostics then
+        result.diagnostics = keep_diagnostics(result.diagnostics)
       end
       return vim.lsp.diagnostic.on_publish_diagnostics(err, result, ctx)
+    end,
+    -- beancount-lsp 0.0.18+ uses LSP 3.17 pull diagnostics.
+    ['textDocument/diagnostic'] = function(err, result, ctx)
+      if result then
+        if result.items then
+          result.items = keep_diagnostics(result.items)
+        end
+        for _, related in pairs(result.relatedDocuments or {}) do
+          if related.items then
+            related.items = keep_diagnostics(related.items)
+          end
+        end
+      end
+      return vim.lsp.diagnostic.on_diagnostic(err, result, ctx)
     end,
   },
 
