@@ -84,6 +84,9 @@ end, { desc = 'Move editor tab right' })
 vim.keymap.set('n', '<leader>w', editors.close, { desc = 'Close editor tab' })
 -- VS Code's hover: the full message, which virtual text cuts to one line.
 vim.keymap.set('n', '<leader>h', vim.diagnostic.open_float, { desc = 'Show diagnostics under the cursor' })
+-- Neovim's built-in LSP definition is <C-]>; gd is local-only. Buffer-local
+-- <leader>d (:BeanDoctor) still takes precedence in beancount ledgers.
+vim.keymap.set('n', 'gd', vim.lsp.buf.definition, { desc = 'Go to definition' })
 -- <CR> and <Tab> accept, as in VS Code. 'autocomplete' forces 'completeopt'
 -- noselect, so nothing is highlighted until <Down>; with nothing highlighted,
 -- they take the top item, which VS Code would have preselected.

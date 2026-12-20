@@ -239,6 +239,7 @@ test('keymaps: Cmd-P, Cmd-Shift-P, Cmd-Shift-O, Cmd-/ and leader fallbacks', fun
     ['<leader>o'] = 'Go to symbol in buffer',
     ['<leader>e'] = 'Toggle file tree',
     ['<leader>h'] = 'Show diagnostics under the cursor',
+    gd = 'Go to definition',
     gt = 'Next editor tab',
     gT = 'Previous editor tab',
     ['g<'] = 'Move editor tab left',
@@ -916,6 +917,75 @@ test('project env: lsp_cmd runs the venv executable with exactly the given args'
   end, 5000, 'stub server to run')
   rpc.terminate()
   eq({ dir .. '/.venv/bin/server', '--stdio', dir .. '/.venv' }, vim.fn.readfile(out))
+end)
+
+test('lsp: gd jumps to definition across files', function()
+  local dir = project('lsp-gd')
+  local target = dir .. '/defs.py'
+  local caller = dir .. '/app.py'
+  vim.fn.writefile({ '# header', 'class Foo:', '  pass' }, target)
+  vim.fn.writefile({ 'from defs import Foo' }, caller)
+  vim.cmd.edit(caller)
+  local buf = vim.api.nvim_get_current_buf()
+  local target_uri = vim.uri_from_fname(target)
+  local id = assert(vim.lsp.start({
+    name = 'stub-def',
+    root_dir = dir,
+    cmd = function(dispatchers)
+      local closing = false
+      local req_id = 0
+      return {
+        request = function(method, _, callback)
+          if method == 'initialize' then
+            callback(nil, { capabilities = { definitionProvider = true, positionEncoding = 'utf-8' } })
+          elseif method == 'textDocument/definition' then
+            callback(nil, {
+              uri = target_uri,
+              range = {
+                start = { line = 1, character = 6 },
+                ['end'] = { line = 1, character = 9 },
+              },
+            })
+          elseif method == 'shutdown' then
+            callback(nil, nil)
+          elseif callback then
+            callback({ code = vim.lsp.protocol.ErrorCodes.MethodNotFound, message = method }, nil)
+          end
+          req_id = req_id + 1
+          return true, req_id
+        end,
+        notify = function(method)
+          if method == 'exit' then
+            dispatchers.on_exit(0, 15)
+          end
+          return true
+        end,
+        is_closing = function()
+          return closing
+        end,
+        terminate = function()
+          closing = true
+        end,
+      }
+    end,
+  }, { bufnr = buf }))
+  local okay, err = pcall(function()
+    wait_for(function()
+      local client = vim.lsp.get_client_by_id(id)
+      return client ~= nil and client.initialized
+    end, 5000, 'stub client initialized')
+    vim.api.nvim_win_set_cursor(0, { 1, 17 })
+    vim.cmd('normal gd')
+    wait_for(function()
+      return vim.uv.fs_realpath(vim.api.nvim_buf_get_name(0)) == vim.uv.fs_realpath(target)
+    end, 5000, 'gd to jump to definition')
+    eq({ 2, 6 }, vim.api.nvim_win_get_cursor(0))
+  end)
+  local client = vim.lsp.get_client_by_id(id)
+  if client then
+    client:stop(true)
+  end
+  assert(okay, err)
 end)
 
 test('python: :Debug and F-keys only with debugpy in the project', function()
