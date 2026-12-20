@@ -8,11 +8,11 @@ function M.preview()
   local name = file ~= '' and vim.fn.fnamemodify(file, ':t:r') or 'untitled'
   local dir = file ~= '' and vim.fs.dirname(file) or vim.fn.getcwd()
   local out_dir = vim.fs.joinpath(vim.fn.stdpath('cache'), 'markdown-preview')
-  vim.fn.mkdir(out_dir, 'p')
+  vim.fs.mkdir(out_dir, { parents = true })
   local html = vim.fs.joinpath(out_dir, name .. '.html')
   -- The page lives in the cache directory; a <base> makes relative links and
   -- images resolve against the markdown file's directory.
-  local base = ('<base href="%s/">'):format(vim.uri_from_fname(dir))
+  local base = ('<base href="%s/">'):format(vim.uri.from_fname(dir))
   vim.system({
     'pandoc',
     '--from=gfm',

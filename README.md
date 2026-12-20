@@ -1,4 +1,4 @@
-# my-nvim
+# aaro-nvim
 
 My Neovim setup for beancount ledgers, markdown and Python, running in iTerm2.
 Nothing in it installs tools: a feature whose tool is missing isn't registered.
@@ -6,9 +6,9 @@ Nothing in it installs tools: a feature whose tool is missing isn't registered.
 ## Install
 
 ```bash
-brew install neovim fzf     # Neovim 0.12+; fzf for Quick Open and pickers
+brew install neovim fzf     # Neovim version in editor-versions.env; fzf for Quick Open and pickers
 brew install pandoc         # optional: :MarkdownPreview
-git clone git@github.com:aaronj1335/my-nvim.git ~/.config/nvim
+git clone git@github.com:aaronj1335/aaro-nvim.git ~/.config/nvim
 nvim
 ```
 
@@ -120,7 +120,7 @@ ledger.
 
 ## Staying up to date
 
-- Plugins: `:lua vim.pack.update()` (or "Update plugins" in the command
+- Plugins: `:packupdate` (or "Update plugins" in the command
   palette), review, `:write`, then commit `nvim-pack-lock.json`. Once a month
   startup checks the plugins' repositories and, if any has new commits, asks
   whether to open that review; No (or no network) just starts the editor.

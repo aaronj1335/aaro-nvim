@@ -66,7 +66,7 @@ function M.run(opts)
   if next(heads) == nil then
     return nil
   end
-  vim.fn.mkdir(vim.fs.dirname(stamp), 'p')
+  vim.fs.mkdir(vim.fs.dirname(stamp), { parents = true })
   vim.fn.writefile({ tostring(now) }, stamp)
 
   local names = {}

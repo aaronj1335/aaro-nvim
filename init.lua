@@ -1,13 +1,21 @@
 -- See README.md. Nothing here installs tools: a feature whose tool is missing
 -- (from the project's virtualenv, or fzf/pandoc from PATH) is left out.
 
-if vim.fn.has('nvim-0.12') == 0 then
-  vim.api.nvim_echo({ { 'This config needs Neovim 0.12 or newer.', 'ErrorMsg' } }, true, {})
+-- Pure Lua before the check so older Neovim versions still get the message
+-- instead of crashing on newer vim.* APIs.
+local init_dir = debug.getinfo(1, 'S').source:sub(2):match('^(.+[/\\])') or './'
+local versions = io.open(init_dir .. 'editor-versions.env')
+local min_nvim = versions and versions:read('*a'):match('NVIM_VERSION=(%d+%.%d+)')
+if versions then
+  versions:close()
+end
+if min_nvim and vim.fn.has('nvim-' .. min_nvim) == 0 then
+  vim.api.nvim_echo({ { ('This config needs Neovim %s or newer.'):format(min_nvim), 'ErrorMsg' } }, true, {})
   return
 end
 
 -- VSCodeVim's leader. It replaces built-in g commands that share a second
--- key with a leader mapping (gc, gd, ge, gp, gh, ...).
+-- key with a leader mapping (ge, gp, gh, gw, ...).
 vim.g.mapleader = 'g'
 vim.g.maplocalleader = ','
 
@@ -59,11 +67,9 @@ vim.keymap.set('n', '<Space>', '<Cmd>nohlsearch<Bar>echo<CR>', { desc = 'Clear s
 vim.keymap.set({ 'n', 'x' }, 'j', 'gj')
 vim.keymap.set({ 'n', 'x' }, 'k', 'gk')
 vim.keymap.set('n', '<leader>b', '<C-^>', { desc = 'Alternate buffer' })
-vim.keymap.set('x', '<leader>y', '"+y', { desc = 'Yank selection to clipboard' })
-vim.keymap.set('n', '<leader>y', '"+yy', { desc = 'Yank line to clipboard' })
 -- Also on ,y, from the Vim config whose leader was comma.
-vim.keymap.set('x', ',y', '"+y', { desc = 'Yank selection to clipboard' })
-vim.keymap.set('n', ',y', '"+yy', { desc = 'Yank line to clipboard' })
+vim.keymap.set('x', { '<leader>y', ',y' }, '"+y', { desc = 'Yank selection to clipboard' })
+vim.keymap.set('n', { '<leader>y', ',y' }, '"+yy', { desc = 'Yank line to clipboard' })
 vim.keymap.set('n', '<leader>e', '<Cmd>Lexplore<CR>', { desc = 'Toggle file tree' })
 -- Open files are tabs in the tab bar (lua/aaron/editors.lua), so gt/gT walk
 -- them instead of tab pages.
@@ -110,12 +116,9 @@ end
 local function go_to_symbol()
   require('aaron.quickopen').document_symbols()
 end
-vim.keymap.set('n', '<D-p>', quick_open, { desc = 'Quick open' })
-vim.keymap.set('n', '<leader>p', quick_open, { desc = 'Quick open' })
-vim.keymap.set('n', '<D-S-p>', palette, { desc = 'Command palette' })
-vim.keymap.set('n', '<leader>P', palette, { desc = 'Command palette' })
-vim.keymap.set('n', '<D-S-o>', go_to_symbol, { desc = 'Go to symbol in buffer' })
-vim.keymap.set('n', '<leader>o', go_to_symbol, { desc = 'Go to symbol in buffer' })
+vim.keymap.set('n', { '<D-p>', '<leader>p' }, quick_open, { desc = 'Quick open' })
+vim.keymap.set('n', { '<D-S-p>', '<leader>P' }, palette, { desc = 'Command palette' })
+vim.keymap.set('n', { '<D-S-o>', '<leader>o' }, go_to_symbol, { desc = 'Go to symbol in buffer' })
 
 -- Cmd-/ toggles comments as in VS Code, through the built-in gc operator
 -- (hence remap). gv keeps the selection so it can be toggled back.
@@ -185,7 +188,7 @@ vim.api.nvim_create_autocmd('BufReadPost', {
     -- No 'filetype' yet: detection's BufReadPost is defined after this one.
     vim.api.nvim_create_autocmd('BufWinEnter', {
       group = group,
-      buffer = ev.buf,
+      buf = ev.buf,
       once = true,
       callback = function()
         if not vim.tbl_contains({ 'gitcommit', 'gitrebase', 'jj' }, vim.bo[ev.buf].filetype) then
@@ -244,28 +247,30 @@ local autosave_timer = assert(vim.uv.new_timer())
 
 local function autosave()
   for _, buf in ipairs(vim.api.nvim_list_bufs()) do
-    local bo = vim.bo[buf]
     -- Autocommands of an earlier write may have wiped it.
-    local name = vim.api.nvim_buf_is_valid(buf) and vim.api.nvim_buf_get_name(buf) or ''
-    if
-      name ~= ''
-      -- Not 'acwrite' buffers such as vim.pack.update()'s review, whose
-      -- :write does more than save.
-      and bo.buftype == ''
-      and bo.modified
-      and bo.modifiable
-      and not bo.readonly
-      and vim.uv.fs_stat(vim.fs.dirname(name))
-      -- Still typing: InsertLeave saves it.
-      and not (buf == vim.api.nvim_get_current_buf() and vim.fn.mode():match('^[iR]'))
-    then
-      autosaving = true
-      -- lockmarks: the write doesn't move '[ and '] (say, off the text you
-      -- just pasted).
-      vim.api.nvim_buf_call(buf, function()
-        vim.cmd('silent! lockmarks update')
-      end)
-      autosaving = false
+    if vim.api.nvim_buf_is_valid(buf) then
+      local bo = vim.bo[buf]
+      local name = vim.api.nvim_buf_get_name(buf)
+      if
+        name ~= ''
+        -- Not 'acwrite' buffers such as vim.pack.update()'s review, whose
+        -- :write does more than save.
+        and bo.buftype == ''
+        and bo.modified
+        and bo.modifiable
+        and not bo.readonly
+        and vim.uv.fs_stat(vim.fs.dirname(name))
+        -- Still typing: InsertLeave saves it.
+        and not (buf == vim.api.nvim_get_current_buf() and vim.fn.mode():match('^[iR]'))
+      then
+        autosaving = true
+        -- lockmarks: the write doesn't move '[ and '] (say, off the text you
+        -- just pasted).
+        vim.api.nvim_buf_call(buf, function()
+          vim.cmd('silent! lockmarks update')
+        end)
+        autosaving = false
+      end
     end
   end
 end

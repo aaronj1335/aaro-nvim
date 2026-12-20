@@ -3,8 +3,8 @@
 # installed versions in editor-versions.env.
 #
 #   bin/editor-update            brew upgrade what's installed, open
-#                                vim.pack.update() (:write applies, :quit
-#                                cancels), rewrite the pins, show the diff
+#                                :packupdate (:write applies, :quit cancels),
+#                                rewrite the pins, show the diff
 #   bin/editor-update --dry-run  just print installed vs. pinned versions
 #
 # Only upgrades tools that are already installed; never installs anything.
@@ -54,7 +54,7 @@ if command -v brew >/dev/null; then
   done
 fi
 
-nvim +'lua vim.pack.update()'
+nvim +packupdate
 
 for entry in "${tools[@]}"; do
   read -r var _ <<<"$entry"

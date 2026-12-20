@@ -4,16 +4,17 @@ local project = require('aaron.project')
 
 vim.bo.commentstring = '; %s'
 vim.opt_local.foldmethod = 'expr'
-vim.opt_local.foldexpr = "v:lua.require'aaron.beancount.outline'.foldexpr()"
+vim.opt_local.foldexpr = outline.foldexpr
 vim.opt_local.foldlevel = 99
 
-vim.keymap.set('n', 'gO', outline.open_sidebar, { buffer = buf, desc = 'Beancount: outline sidebar' })
+vim.keymap.set('n', 'gO', outline.open_sidebar, { buf = buf, desc = 'Beancount: outline sidebar' })
 
--- In a group this file clears: :e, and reloading after an outside change,
--- run it again.
+-- Cleared per buffer: :e, and reloading after an outside change, run this file again.
+local group = vim.api.nvim_create_augroup('aaron.beancount', { clear = false })
+vim.api.nvim_clear_autocmds({ group = group, buf = buf })
 vim.api.nvim_create_autocmd({ 'BufWritePost', 'BufWinEnter' }, {
-  group = vim.api.nvim_create_augroup('aaron.beancount.' .. buf, {}),
-  buffer = buf,
+  group = group,
+  buf = buf,
   desc = 'Refresh the beancount outline sidebar',
   callback = function()
     outline.refresh_sidebars(buf)
@@ -25,8 +26,8 @@ if project.exe(env, 'bean-check') then
   vim.api.nvim_buf_create_user_command(buf, 'BeanCalc', function()
     require('aaron.beancount.calc').run()
   end, { desc = 'Beancount: calculate line, copy result' })
-  vim.keymap.set('n', '<leader>c', '<Cmd>BeanCalc<CR>', {
-    buffer = buf,
+  vim.keymap.set('n', '<localleader>c', '<Cmd>BeanCalc<CR>', {
+    buf = buf,
     desc = 'Beancount: calculate line, copy result',
   })
 
@@ -42,10 +43,15 @@ if project.exe(env, 'bean-check') then
       end,
       desc = 'Beancount: bean-doctor context|linked|region',
     })
-    vim.keymap.set('n', '<leader>d', '<Cmd>BeanDoctor context<CR>', {
-      buffer = buf,
+    vim.keymap.set('n', '<localleader>d', '<Cmd>BeanDoctor context<CR>', {
+      buf = buf,
       desc = 'Beancount: bean-doctor context',
     })
-    vim.keymap.set('x', '<leader>d', ':BeanDoctor region<CR>', { buffer = buf, desc = 'Beancount: bean-doctor region' })
+    vim.keymap.set(
+      'x',
+      '<localleader>d',
+      ':BeanDoctor region<CR>',
+      { buf = buf, desc = 'Beancount: bean-doctor region' }
+    )
   end
 end

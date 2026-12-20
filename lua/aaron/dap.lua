@@ -83,18 +83,18 @@ function M.setup_buffer(buf)
   end
 
   -- VS Code's debug keys.
-  vim.keymap.set('n', '<F5>', function() load().continue() end, { buffer = buf, desc = 'Debug: start/continue' })
-  vim.keymap.set('n', '<S-F5>', function() load().terminate() end, { buffer = buf, desc = 'Debug: stop' })
+  vim.keymap.set('n', '<F5>', function() load().continue() end, { buf = buf, desc = 'Debug: start/continue' })
+  vim.keymap.set('n', '<S-F5>', function() load().terminate() end, { buf = buf, desc = 'Debug: stop' })
   vim.keymap.set('n', '<F9>', function()
     load().toggle_breakpoint()
-  end, { buffer = buf, desc = 'Debug: toggle breakpoint' })
-  vim.keymap.set('n', '<F10>', function() load().step_over() end, { buffer = buf, desc = 'Debug: step over' })
-  vim.keymap.set('n', '<F11>', function() load().step_into() end, { buffer = buf, desc = 'Debug: step into' })
-  vim.keymap.set('n', '<S-F11>', function() load().step_out() end, { buffer = buf, desc = 'Debug: step out' })
+  end, { buf = buf, desc = 'Debug: toggle breakpoint' })
+  vim.keymap.set('n', '<F10>', function() load().step_over() end, { buf = buf, desc = 'Debug: step over' })
+  vim.keymap.set('n', '<F11>', function() load().step_into() end, { buf = buf, desc = 'Debug: step into' })
+  vim.keymap.set('n', '<S-F11>', function() load().step_out() end, { buf = buf, desc = 'Debug: step out' })
   vim.keymap.set('n', '<leader>B', function()
     load().set_breakpoint(vim.fn.input('Breakpoint condition: '))
-  end, { buffer = buf, desc = 'Debug: conditional breakpoint' })
-  vim.keymap.set('n', '<leader>R', function() load().repl.toggle() end, { buffer = buf, desc = 'Debug: toggle REPL' })
+  end, { buf = buf, desc = 'Debug: conditional breakpoint' })
+  vim.keymap.set('n', '<leader>R', function() load().repl.toggle() end, { buf = buf, desc = 'Debug: toggle REPL' })
 
   vim.api.nvim_buf_create_user_command(buf, 'Debug', function(opts)
     local sub = opts.fargs[1] or 'file'
