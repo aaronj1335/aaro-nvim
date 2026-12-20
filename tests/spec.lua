@@ -786,25 +786,48 @@ test('beancount: the server comes only from the project venv, never PATH', funct
 end)
 
 test('beancount: the server\'s own balance check is not shown', function()
-  local handler = vim.lsp.config.beancount.handlers['textDocument/publishDiagnostics']
-  local real = vim.lsp.diagnostic.on_publish_diagnostics
+  local handlers = vim.lsp.config.beancount.handlers
+  local sample = {
+    { source = 'beancount (inference)', message = 'Transaction does not balance: (13.698 GOOG)' },
+    { source = 'beancount (parser)', message = 'syntax error' },
+    { source = 'beancount (pyo3)', message = 'Invalid reference to unknown account' },
+  }
+  local function sources(list)
+    return vim.tbl_map(function(d)
+      return d.source
+    end, list)
+  end
+
+  local real_pub = vim.lsp.diagnostic.on_publish_diagnostics
   local seen
   vim.lsp.diagnostic.on_publish_diagnostics = function(_, result)
     seen = result.diagnostics
   end
-  local ok_call, call_err = pcall(handler, nil, {
+  local ok_call, call_err = pcall(handlers['textDocument/publishDiagnostics'], nil, {
     uri = 'file:///x.beancount',
-    diagnostics = {
-      { source = 'beancount (inference)', message = 'Transaction does not balance: (13.698 GOOG)' },
-      { source = 'beancount (parser)', message = 'syntax error' },
-      { source = 'beancount (pyo3)', message = 'Invalid reference to unknown account' },
-    },
+    diagnostics = vim.deepcopy(sample),
   }, { method = 'textDocument/publishDiagnostics', client_id = 1 })
-  vim.lsp.diagnostic.on_publish_diagnostics = real
+  vim.lsp.diagnostic.on_publish_diagnostics = real_pub
   ok(ok_call, call_err)
-  eq({ 'beancount (parser)', 'beancount (pyo3)' }, vim.tbl_map(function(d)
-    return d.source
-  end, seen))
+  eq({ 'beancount (parser)', 'beancount (pyo3)' }, sources(seen))
+
+  local real_pull = vim.lsp.diagnostic.on_diagnostic
+  local seen_pull
+  vim.lsp.diagnostic.on_diagnostic = function(_, result)
+    seen_pull = result
+  end
+  ok_call, call_err = pcall(handlers['textDocument/diagnostic'], nil, {
+    kind = 'full',
+    items = vim.deepcopy(sample),
+    relatedDocuments = {
+      ['file:///y.beancount'] = { kind = 'full', items = vim.deepcopy(sample) },
+      ['file:///z.beancount'] = { kind = 'unchanged', resultId = '1' },
+    },
+  }, { method = 'textDocument/diagnostic', client_id = 1, bufnr = 1 })
+  vim.lsp.diagnostic.on_diagnostic = real_pull
+  ok(ok_call, call_err)
+  eq({ 'beancount (parser)', 'beancount (pyo3)' }, sources(seen_pull.items))
+  eq({ 'beancount (parser)', 'beancount (pyo3)' }, sources(seen_pull.relatedDocuments['file:///y.beancount'].items))
 end)
 
 test('beancount: :BeanCalc rewrites the line and copies the result', function()
