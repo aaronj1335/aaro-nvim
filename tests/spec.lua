@@ -338,6 +338,7 @@ test('quick open: fzf-lua with fzf, a notice without it', function()
       -- So caches that ignore themselves stay hidden outside a git repo too.
       ok(config[picker].rg_opts:find('--no-require-git', 1, true), picker .. ' rg_opts')
       ok(config[picker].fd_opts:find('--no-require-git', 1, true), picker .. ' fd_opts')
+      eq(nil, config[picker].formatter, picker .. ' keeps plain paths')
     end
   end
   local has = qo.has_fzf
@@ -378,17 +379,135 @@ test('quick open: recently opened files come first', function()
   eq(1, #vim.tbl_filter(function(l)
     return l == 'lua/aaron/beancount/init.lua'
   end, lines), 'listed once')
-  -- fzf matches the lines as path.filename_first shows them.
-  local shown = vim.tbl_map(function(l)
-    local dir = vim.fs.dirname(l)
-    return vim.fs.basename(l) .. (dir == '.' and '' or '\t' .. dir)
-  end, lines)
   local ranked = vim
     .system({ 'fzf', '--scheme=path', '--tiebreak=' .. opts.fzf_opts['--tiebreak'], '-f', 'init' }, {
-      stdin = table.concat(shown, '\n'),
+      stdin = table.concat(lines, '\n'),
     })
     :wait()
-  eq('init.lua\tlua/aaron/beancount', vim.split(ranked.stdout, '\n')[1])
+  eq('lua/aaron/beancount/init.lua', vim.split(ranked.stdout, '\n')[1])
+end)
+
+test('quick open: excludes .venv and binaries, ranks shortest paths first, matches full paths', function()
+  local qo = require('aaron.quickopen')
+  if not qo.has_fzf() then
+    return
+  end
+
+  local function populate(dir, with_gitignore)
+    for _, rel in ipairs({
+      'finances/__init__.py',
+      'finances/importers/chase/__init__.py',
+      'finances/__pycache__/__init__.cpython-312.pyc',
+      'finances/init.bin',
+      'assets/init.png',
+      '.venv/lib/python3.12/site-packages/pkg/__init__.py',
+      '.venv/lib/python3.12/site-packages/pkg/init.py',
+      '.venv/lib/python3.12/site-packages/pkg/__pycache__/__init__.cpython-312.pyc',
+    }) do
+      local full = vim.fs.joinpath(dir, rel)
+      vim.fn.mkdir(vim.fs.dirname(full), 'p')
+      vim.fn.writefile({}, full)
+    end
+    if with_gitignore then
+      vim.fn.mkdir(vim.fs.joinpath(dir, 'ignored_dir'), 'p')
+      vim.fn.writefile({}, vim.fs.joinpath(dir, 'ignored_dir', 'init.py'))
+      vim.fn.writefile({ 'ignored_dir/' }, vim.fs.joinpath(dir, '.gitignore'))
+    end
+  end
+
+  local git_dir = vim.fs.joinpath(tmp, 'quickopen-git')
+  populate(git_dir, true)
+  eq(0, vim.system({ 'git', '-C', git_dir, 'init', '-q' }):wait().code)
+
+  local plain_dir = vim.fs.joinpath(tmp, 'quickopen-plain')
+  populate(plain_dir, false)
+
+  -- Opened .venv and binary files stay out of M.recent().
+  local saved_cwd = vim.fn.getcwd()
+  local okay, err = pcall(function()
+    vim.cmd.cd(vim.fn.fnameescape(git_dir))
+    vim.cmd('silent! %bwipeout!')
+    vim.cmd.edit('.venv/lib/python3.12/site-packages/pkg/init.py')
+    vim.cmd.edit('finances/__pycache__/__init__.cpython-312.pyc')
+    vim.cmd.edit('finances/init.bin')
+    eq({}, qo.recent(), 'recent skips .venv and binary files')
+  end)
+  vim.cmd.cd(vim.fn.fnameescape(saved_cwd))
+  assert(okay, err)
+
+  local opts = require('fzf-lua.config').globals.global
+  local tiebreak = opts.fzf_opts['--tiebreak']
+
+  local function run_fzf(lines, query)
+    local res = vim
+      .system({ 'fzf', '--scheme=path', '--tiebreak=' .. tiebreak, '-f', query }, {
+        stdin = table.concat(lines, '\n'),
+      })
+      :wait()
+    eq(0, res.code, 'fzf ' .. query .. ': ' .. (res.stderr or ''))
+    return vim.split(res.stdout, '\n', { trimempty = true })
+  end
+
+  local function check_cmd(label, cmd, dir, check_gitignore)
+    local res = vim.system({ 'sh', '-c', cmd }, { cwd = dir, text = true }):wait()
+    eq(0, res.code, label .. ': ' .. res.stderr)
+    local lines = vim.split(res.stdout, '\n', { trimempty = true })
+    for _, line in ipairs(lines) do
+      ok(not line:find('.venv', 1, true), label .. ' leaked .venv: ' .. line)
+      ok(not line:find('__pycache__', 1, true), label .. ' leaked __pycache__: ' .. line)
+      ok(not line:match('%.pyc$'), label .. ' leaked .pyc: ' .. line)
+      ok(not line:match('%.bin$'), label .. ' leaked .bin: ' .. line)
+      ok(not line:match('%.png$'), label .. ' leaked .png: ' .. line)
+      if check_gitignore then
+        ok(not line:find('ignored_dir', 1, true), label .. ' leaked gitignored dir: ' .. line)
+      end
+    end
+    eq(
+      { 'finances/__init__.py', 'finances/importers/chase/__init__.py' },
+      run_fzf(lines, 'init'),
+      label .. ': shortest source path wins for "init"'
+    )
+    eq(
+      'finances/__init__.py',
+      run_fzf(lines, 'finances/__init__.py')[1],
+      label .. ': typing full path matches'
+    )
+  end
+
+  -- Clear recent_file so no recent files affect the baseline checks.
+  local fzf = package.loaded['fzf-lua']
+  package.loaded['fzf-lua'] = { global = function() end }
+  local ok_open, err_open = pcall(function()
+    vim.cmd.cd(vim.fn.fnameescape(git_dir))
+    vim.cmd('silent! %bwipeout!')
+    qo.open()
+  end)
+  vim.cmd.cd(vim.fn.fnameescape(saved_cwd))
+  package.loaded['fzf-lua'] = fzf
+  assert(ok_open, err_open)
+
+  if vim.fn.executable('rg') == 1 then
+    check_cmd('rg', 'rg --hidden ' .. opts.rg_opts, git_dir, true)
+  end
+  if vim.fn.executable('fd') == 1 then
+    check_cmd('fd', 'fd --hidden ' .. opts.fd_opts, git_dir, true)
+  end
+  local empty_recent = vim.fn.tempname()
+  vim.fn.writefile({}, empty_recent)
+  check_cmd('fallback (git)', qo.fallback_cmd(empty_recent), git_dir, true)
+  check_cmd('fallback (find)', qo.fallback_cmd(empty_recent), plain_dir, false)
+
+  -- Recent file still beats a shorter non-recent path.
+  local with_recent = vim.fn.tempname()
+  vim.fn.writefile({ 'finances/importers/chase/__init__.py' }, with_recent)
+  local res = vim.system({ 'sh', '-c', qo.fallback_cmd(with_recent) }, { cwd = git_dir, text = true }):wait()
+  eq(0, res.code, res.stderr)
+  local lines = vim.split(res.stdout, '\n', { trimempty = true })
+  eq(
+    { 'finances/importers/chase/__init__.py', 'finances/__init__.py' },
+    run_fzf(lines, 'init'),
+    'recent file beats shorter non-recent path'
+  )
 end)
 
 test('palette: recently run commands first, kept in shada', function()
