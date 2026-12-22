@@ -7,7 +7,7 @@
 local M = {}
 
 function M.file(root)
-  return vim.fs.joinpath(vim.fn.stdpath('state'), 'sessions', root:gsub('[/\\:]', '%%') .. '.vim')
+  return vim.fs.joinpath(vim.fn.stdpath('state'), 'sessions', vim.fs.slug(root) .. '.vim')
 end
 
 -- :mksession saves netrw's tree as `edit NetrwTreeListing`, which restores as
@@ -49,7 +49,7 @@ function M.reopen_trees(trees)
       local dir = tree.dir and vim.fn.isdirectory(tree.dir) == 1 and vim.fn.fnameescape(tree.dir) or nil
       vim.cmd.Lexplore(dir)
       if tree.width then
-        vim.api.nvim_win_set_width(0, tree.width)
+        vim.api.nvim_win_resize(0, tree.width, -1)
       else
         vim.cmd.only()
       end
@@ -99,7 +99,7 @@ function M.setup()
       vim.api.nvim_create_autocmd('VimLeavePre', {
         callback = function()
           local trees = close_trees()
-          vim.fn.mkdir(vim.fs.dirname(file), 'p')
+          vim.fs.mkdir(vim.fs.dirname(file), { parents = true })
           vim.cmd.mksession({ vim.fn.fnameescape(file), bang = true })
           local function call(fn, arg)
             return ('lua %s(%s)'):format(fn, vim.inspect(arg, { newline = ' ', indent = '' }))

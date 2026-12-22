@@ -10,5 +10,5 @@ if vim.fn.executable('pandoc') == 1 then
   vim.api.nvim_buf_create_user_command(0, 'MarkdownPreview', function()
     require('aaron.markdown').preview()
   end, { desc = desc })
-  vim.keymap.set('n', '<leader>m', '<Cmd>MarkdownPreview<CR>', { buffer = true, desc = desc })
+  vim.keymap.set('n', '<localleader>m', '<Cmd>MarkdownPreview<CR>', { buf = 0, desc = desc })
 end

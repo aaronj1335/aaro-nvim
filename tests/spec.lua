@@ -147,6 +147,27 @@ test('startup: no errors, plugins installed at the locked revisions', function()
   ok(vim.fn.exists(':DapContinue') == 0, 'nvim-dap is loaded at startup')
 end)
 
+test('startup: minimum Neovim version comes from editor-versions.env', function()
+  local dir = vim.fs.joinpath(tmp, 'min-version')
+  vim.fs.mkdir(dir, { parents = true })
+  vim.fn.writefile(vim.fn.readfile(repo .. '/init.lua'), dir .. '/init.lua')
+  vim.fn.writefile({ 'NVIM_VERSION=99.0.1' }, dir .. '/editor-versions.env')
+  local res = vim
+    .system({
+      vim.v.progpath,
+      '--headless',
+      '-u',
+      dir .. '/init.lua',
+      '-c',
+      'lua io.stdout:write(tostring(vim.g.mapleader))',
+      '-c',
+      'qa!',
+    }, { text = true })
+    :wait(30000)
+  ok(res.stderr:find('This config needs Neovim 99.0 or newer.', 1, true), res.stderr)
+  eq('nil', res.stdout, 'init.lua returned early')
+end)
+
 test('plugin update check: headless startup neither checks nor prompts', function()
   ok(not vim.uv.fs_stat(require('aaron.pack_check').stamp_file()), 'stamp written without a UI')
 end)
@@ -481,6 +502,10 @@ test('editor tabs: with tabs open, :q closes the tree, and any window with the t
   type_keys(':q<CR>')
   eq(1, #vim.api.nvim_tabpage_list_wins(0), 'closes the tree')
   vim.cmd('split')
+  type_keys(':q<CR>')
+  eq(1, #vim.api.nvim_tabpage_list_wins(0), 'closes a split with tabs open')
+  eq(bufs, editors.list(), 'keeps all open tabs')
+  vim.cmd('split')
   vim.o.showtabline = 0
   type_keys(':q<CR>')
   vim.o.showtabline = 2
@@ -563,6 +588,7 @@ test('palette: formats rows as title + key', function()
   eq(require('aaron.quickopen').has_fzf() and '' or nil, t['Find files'], 'pickers only with fzf')
   eq('ge', t['Toggle file tree'])
   eq('g<', t['Move editor tab left'], 'a plain <, not <lt>')
+  ok((t['Go to symbol in buffer'] or '') ~= '', 'Go to symbol keeps its key hint')
 end)
 
 -- Beancount: outline ---------------------------------------------------------
@@ -727,9 +753,8 @@ test('beancount: no commands and no server without beancount in the project', fu
   local buf = vim.api.nvim_get_current_buf()
   eq(0, vim.fn.exists(':BeanCalc'))
   eq(0, vim.fn.exists(':BeanDoctor'))
-  -- Built-in gc (comment) shares the key, so look for a buffer-local mapping.
-  eq(0, vim.fn.maparg('<leader>c', 'n', false, true).buffer or 0)
-  eq(0, vim.fn.maparg('<leader>d', 'n', false, true).buffer or 0)
+  eq(0, vim.fn.maparg('<localleader>c', 'n', false, true).buffer or 0)
+  eq(0, vim.fn.maparg('<localleader>d', 'n', false, true).buffer or 0)
   ok(vim.fn.maparg('gO', 'n') ~= '', 'the outline needs nothing')
   vim.wait(200)
   eq(0, #vim.lsp.get_clients({ bufnr = buf, name = 'beancount' }))
@@ -747,10 +772,15 @@ test('beancount: commands appear when the project venv has beancount', function(
   local buf = vim.api.nvim_get_current_buf()
   eq(2, vim.fn.exists(':BeanCalc'))
   eq(2, vim.fn.exists(':BeanDoctor'))
-  eq('<Cmd>BeanCalc<CR>', vim.fn.maparg('<leader>c', 'n'))
+  eq('<Cmd>BeanCalc<CR>', vim.fn.maparg('<localleader>c', 'n'))
   local t = titles(buf)
-  eq('gc', t['Beancount: calculate line, copy result'])
-  eq('gd', t['Beancount: bean-doctor context'])
+  eq(',c', t['Beancount: calculate line, copy result'])
+  eq(',d', t['Beancount: bean-doctor context'])
+  -- Built-in commenting isn't shadowed by BeanCalc.
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  vim.cmd.normal('gcc')
+  eq('; option "title" "Test ledger"', vim.api.nvim_get_current_line())
+  vim.cmd.normal('gcc')
   -- The venv has beancount but not beancount-lsp, so no server starts.
   vim.wait(200)
   eq(0, #vim.lsp.get_clients({ bufnr = buf, name = 'beancount' }))
@@ -1262,7 +1292,7 @@ test('markdown: spell, built-in gO, :MarkdownPreview only with pandoc', function
     return
   end
   eq(2, vim.fn.exists(':MarkdownPreview'))
-  eq('gm', titles(0)['Markdown: preview in browser (pandoc)'])
+  eq(',m', titles(0)['Markdown: preview in browser (pandoc)'])
   local opened
   local orig = vim.ui.open
   vim.ui.open = function(path)
@@ -1279,7 +1309,7 @@ test('markdown: spell, built-in gO, :MarkdownPreview only with pandoc', function
   local html = table.concat(vim.fn.readfile(opened), '\n')
   ok(html:find('<title>notes</title>', 1, true), 'title')
   ok(html:find('<em>markdown</em>', 1, true), 'body')
-  ok(html:find('<base href="' .. vim.uri_from_fname(vim.fs.dirname(vim.api.nvim_buf_get_name(0))) .. '/">', 1, true), 'base href')
+  ok(html:find('<base href="' .. vim.uri.from_fname(vim.fs.dirname(vim.api.nvim_buf_get_name(0))) .. '/">', 1, true), 'base href')
 end)
 
 -- Saving -----------------------------------------------------------------------
@@ -1300,7 +1330,7 @@ test('autosave writes after a second and leaves the cursor line alone', function
   vim.cmd.edit(dir .. '/b.txt')
   vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'one  ', 'two  ' })
   vim.api.nvim_win_set_cursor(0, { 2, 0 })
-  vim.api.nvim_exec_autocmds('TextChanged', { buffer = 0 })
+  vim.api.nvim_exec_autocmds('TextChanged', { buf = 0 })
   ok(vim.bo.modified, 'not saved immediately')
   wait_for(function()
     return not vim.bo.modified

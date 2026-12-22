@@ -29,7 +29,6 @@ local function curated()
         { title = 'Find files', run = qo.files },
         { title = 'Search in files', run = qo.live_grep },
         { title = 'Open buffers', run = qo.buffers },
-        { title = 'Go to symbol in buffer', run = qo.document_symbols },
         { title = 'Go to symbol in workspace', run = qo.workspace_symbols },
         { title = 'Diagnostics list', run = qo.diagnostics },
       }
@@ -112,15 +111,7 @@ function M.items(buf)
   add_keymaps(vim.api.nvim_get_keymap('n'), all)
   add_commands(vim.api.nvim_get_commands({ builtin = false }), all)
 
-  local seen = {}
-  local items = vim
-    .iter(all)
-    :filter(function(item)
-      local first = not seen[item.title]
-      seen[item.title] = true
-      return first
-    end)
-    :totable()
+  local items = vim.list.unique(all, 'title')
   local rank = {}
   for i, title in ipairs(M.recent()) do
     rank[title] = i

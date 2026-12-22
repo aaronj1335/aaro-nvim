@@ -68,7 +68,7 @@ function M.server(dispatchers)
       callback(nil, nil)
     end,
     ['textDocument/documentSymbol'] = function(params, callback)
-      local buf = vim.uri_to_bufnr(params.textDocument.uri)
+      local buf = vim.uri.to_buf(params.textDocument.uri)
       callback(nil, vim.api.nvim_buf_is_loaded(buf) and buf_symbols(buf) or {})
     end,
   }

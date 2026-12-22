@@ -48,7 +48,7 @@ LEADING_COMMENT = re.compile(r"^\s*;")
 # Lexer: the jison rules, tried in order at each position.
 NUMBER = re.compile(r"[0-9]+(?:\.[0-9]+)?\b", re.ASCII)
 SPACE = re.compile(r"\s+")
-LEXEMES = ("PI", "E", "*", "/", "-", "+", "^", "!", "%", "(", ")")
+LEXEMES = ("*", "/", "-", "+", "^", "(", ")")
 
 
 class CalcError(Exception):

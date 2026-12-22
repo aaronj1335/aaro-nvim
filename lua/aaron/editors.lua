@@ -108,13 +108,8 @@ function M.cycle(step)
     return
   end
   local win = editor_win()
-  local cur = win and vim.api.nvim_win_get_buf(win)
-  local idx = step > 0 and 0 or 1
-  for i, buf in ipairs(bufs) do
-    if buf == cur then
-      idx = i
-    end
-  end
+  local found = win and vim.fn.index(bufs, vim.api.nvim_win_get_buf(win)) + 1 or 0
+  local idx = found > 0 and found or (step > 0 and 0 or 1)
   show(bufs[(idx - 1 + step) % #bufs + 1])
 end
 
@@ -190,7 +185,7 @@ local function typed_quit()
   local buf, bufs = vim.api.nvim_get_current_buf(), M.list()
   local in_editor = is_editor(vim.api.nvim_get_current_win()) and vim.list_contains(bufs, buf)
   local editors = vim.tbl_filter(is_editor, vim.api.nvim_tabpage_list_wins(0))
-  local close = in_editor and #bufs > 1
+  local close = in_editor and #bufs > 1 and #editors <= 1
   local quit = (in_editor or buf == vim.t.netrw_lexbufnr) and #bufs <= 1 and #editors <= 1
   if not close and not quit then
     return
@@ -227,13 +222,15 @@ end
 function M.setup()
   vim.o.showtabline = 2
   vim.o.tabline = "%!v:lua.require'aaron.editors'.tabline()"
+  local redraw = vim.schedule_wrap(function()
+    vim.cmd.redrawtabline()
+  end)
   -- Neovim's own tabline redraws miss changes outside the current window,
   -- and BufDelete fires while the buffer is still listed, hence the schedule.
-  vim.api.nvim_create_autocmd({ 'WinEnter', 'BufAdd', 'BufDelete', 'BufWipeout', 'OptionSet', 'BufFilePost' }, {
-    callback = vim.schedule_wrap(function()
-      vim.cmd.redrawtabline()
-    end),
+  vim.api.nvim_create_autocmd({ 'WinEnter', 'BufAdd', 'BufDelete', 'BufWipeout', 'BufFilePost' }, {
+    callback = redraw,
   })
+  vim.api.nvim_create_autocmd('OptionSet', { pattern = { 'modified', 'buflisted' }, callback = redraw })
   vim.api.nvim_create_autocmd('CmdlineLeave', { pattern = ':', callback = typed_quit })
 end
 

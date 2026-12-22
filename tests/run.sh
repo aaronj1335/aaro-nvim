@@ -15,7 +15,7 @@ set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo"
-tmp="${TMPDIR:-/tmp}/my-nvim-tests"
+tmp="${TMPDIR:-/tmp}/aaro-nvim-tests"
 mkdir -p "$tmp/config" "$tmp/data" "$tmp/state" "$tmp/cache"
 ln -sfn "$repo" "$tmp/config/nvim"
 export XDG_CONFIG_HOME="$tmp/config"
