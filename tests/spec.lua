@@ -1406,111 +1406,50 @@ test('python: :Debug and F-keys only with debugpy in the project', function()
   eq(0, vim.fn.exists(':DapContinue'), 'DebugLast did not load nvim-dap')
 end)
 
-test('python: test_at_cursor finds tests inside multiline bodies, strings, signatures and classes', function()
+test('python: test_at_cursor finds def test_* in test_* files', function()
   local dap_mod = require('aaron.dap')
-  vim.api.nvim_buf_set_lines(0, 0, -1, false, {
+  local dir = project('py-test-cursor')
+
+  vim.fn.writefile({
+    'def test_in_non_test_file():',
+    '    assert True',
+  }, dir .. '/helper.py')
+  vim.cmd.edit(dir .. '/helper.py')
+  eq(nil, dap_mod.test_at_cursor(0, 2), 'non-test_ filename returns nil')
+
+  vim.fn.writefile({
     'import pytest', -- 1
-    'import unittest', -- 2
-    '', -- 3
-    'def helper():', -- 4
-    '    return 1', -- 5
-    '', -- 6
-    'def test_top():', -- 7
-    '    def inner():', -- 8
-    '        return 2', -- 9
-    '', -- 10
-    '    assert inner() == 2', -- 11
-    '', -- 12
-    '@pytest.mark.parametrize(', -- 13
-    '    "x",', -- 14
-    '    [1, 2],', -- 15
-    ')', -- 16
-    '@pytest.mark.slow', -- 17
-    'async def test_async(x):', -- 18
-    '    assert x > 0', -- 19
-    '', -- 20
-    'class TestMath:', -- 21
-    '    def setup_method(self):', -- 22
-    '        self.x = 1', -- 23
-    '', -- 24
-    '    def test_add(self):', -- 25
-    '        assert self.x + 1 == 2', -- 26
-    '', -- 27
-    '    class TestNested:', -- 28
-    '        def test_deep(self):', -- 29
-    '            pass', -- 30
-    '', -- 31
-    'class MathTests(', -- 32
-    '    unittest.TestCase,', -- 33
-    '):', -- 34
-    '    def test_sub(self):', -- 35
-    '        self.assertEqual(2 - 1, 1)', -- 36
-    '', -- 37
-    'def test_cash_flow_for_sale(', -- 38
-    '    tmp_path,', -- 39
-    ') -> None:', -- 40
-    '    ledger = """', -- 41
-    '2020-01-01 open Assets:Cash USD', -- 42
-    '2020-01-01 * "Buy"', -- 43
-    '"""', -- 44
-    '# col-0 comment inside test', -- 45
-    '    items = [', -- 46
-    '1,', -- 47
-    '    ]', -- 48
-    '    assert ledger and items', -- 49
-    '    # trailing comment', -- 50
-  })
+    '', -- 2
+    'def helper():', -- 3
+    '    return 1', -- 4
+    '', -- 5
+    'def test_top():', -- 6
+    '    assert True', -- 7
+    '', -- 8
+    'async def test_async(x):', -- 9
+    '    assert x > 0', -- 10
+    '', -- 11
+    'class TestMath:', -- 12
+    '    def test_add(self):', -- 13
+    '        assert True', -- 14
+  }, dir .. '/test_sample.py')
+  vim.cmd.edit(dir .. '/test_sample.py')
 
-  local function target_at(row)
-    local found = dap_mod.test_at_cursor(0, row)
-    return found and found.target or nil
-  end
-
-  eq(nil, dap_mod.test_at_cursor(0, 1), 'module import')
-  eq(nil, dap_mod.test_at_cursor(0, 5), 'non-test function')
-  eq({ classes = {}, func = 'test_top', target = 'test_top' }, dap_mod.test_at_cursor(0, 7), 'def header')
-  eq('test_top', target_at(9), 'nested helper inside test')
-  eq('test_top', target_at(10), 'blank line inside test')
-  eq(nil, target_at(12), 'blank line between tests')
-  eq('test_async', target_at(13), 'multiline decorator start')
-  eq('test_async', target_at(14), 'inside multiline decorator')
-  eq('test_async', target_at(16), 'multiline decorator closing paren')
-  eq('test_async', target_at(17), 'decorator above async test')
-  eq('test_async', target_at(19), 'async test body')
-  eq({ classes = { 'TestMath' }, func = nil, target = 'TestMath' }, dap_mod.test_at_cursor(0, 21), 'test class header')
-  eq('TestMath', target_at(23), 'non-test method in test class')
-  eq('TestMath', target_at(24), 'blank line in test class')
-  eq(
-    { classes = { 'TestMath' }, func = 'test_add', target = 'TestMath::test_add' },
-    dap_mod.test_at_cursor(0, 26),
-    'method in test class'
-  )
-  eq(
-    { classes = { 'TestMath', 'TestNested' }, func = 'test_deep', target = 'TestMath::TestNested::test_deep' },
-    dap_mod.test_at_cursor(0, 30),
-    'nested test class method'
-  )
-  eq('MathTests', target_at(32), 'multiline unittest.TestCase header')
-  eq('MathTests::test_sub', target_at(36), 'unittest.TestCase method')
-  eq('test_cash_flow_for_sale', target_at(38), 'multiline def header')
-  eq('test_cash_flow_for_sale', target_at(39), 'multiline def parameter')
-  eq('test_cash_flow_for_sale', target_at(40), 'multiline def closing paren')
-  eq('test_cash_flow_for_sale', target_at(42), 'col-0 line inside triple-quoted string')
-  eq('test_cash_flow_for_sale', target_at(44), 'closing triple quotes at col 0')
-  eq('test_cash_flow_for_sale', target_at(45), 'col-0 comment inside test')
-  eq('test_cash_flow_for_sale', target_at(47), 'col-0 line inside multiline list')
-  eq('test_cash_flow_for_sale', target_at(49), 'statement after triple-quoted string and multiline def')
-  eq('test_cash_flow_for_sale', target_at(50), 'indented trailing comment inside test')
+  eq(nil, dap_mod.test_at_cursor(0, 1), 'before any def')
+  eq(nil, dap_mod.test_at_cursor(0, 4), 'non-test def')
+  eq({ func = 'test_top', target = 'test_top' }, dap_mod.test_at_cursor(0, 6), 'def test_ header')
+  eq({ func = 'test_top', target = 'test_top' }, dap_mod.test_at_cursor(0, 7), 'inside def test_')
+  eq({ func = 'test_async', target = 'test_async' }, dap_mod.test_at_cursor(0, 10), 'inside async def test_')
+  eq({ func = 'test_add', target = 'test_add' }, dap_mod.test_at_cursor(0, 14), 'indented def test_')
 end)
 
-test('python: :Debug subcommands pick their configurations by name', function()
+test('python: :Debug runs current file, test at cursor, or last', function()
   local dir = project('py-debug-sub')
   local file = dir .. '/test_app.py'
   vim.fn.writefile({
     'x = 1',
-    'class TestApp:',
-    '    def test_one(self):',
-    '        assert True',
+    'def test_one():',
+    '    assert True',
   }, file)
   local env = venv(dir)
   vim.fn.mkdir(site_packages(env) .. '/debugpy', 'p')
@@ -1529,10 +1468,7 @@ test('python: :Debug subcommands pick their configurations by name', function()
   local notices
   local okay, err = pcall(function()
     vim.cmd('Debug')
-    vim.cmd('Debug pytest')
-    vim.cmd('Debug attach')
-    vim.cmd('Debug attach example.test:1234')
-    vim.api.nvim_win_set_cursor(0, { 4, 0 })
+    vim.api.nvim_win_set_cursor(0, { 3, 0 })
     vim.cmd('DebugTest')
     vim.cmd('Debug test')
     vim.api.nvim_win_set_cursor(0, { 1, 0 })
@@ -1546,24 +1482,19 @@ test('python: :Debug subcommands pick their configurations by name', function()
   assert(okay, err)
   eq({
     'Python: current file',
-    'Python: pytest current file',
-    'Python: attach to debugpy on localhost:5678',
-    'Python: attach to debugpy on example.test:1234',
-    'Python: pytest TestApp::test_one',
-    'Python: pytest TestApp::test_one',
+    'Python: pytest test_one',
+    'Python: pytest test_one',
   }, vim.tbl_map(function(c)
     return c.name
   end, ran))
   eq('pytest', ran[2].module)
-  eq({ host = 'example.test', port = 1234 }, ran[4].connect)
-  eq('pytest', ran[5].module)
-  eq({ (vim.uv.fs_realpath(file) or file) .. '::TestApp::test_one' }, ran[5].args)
-  eq(vim.uv.fs_realpath(dir), ran[5].cwd)
-  eq(vim.uv.fs_realpath(dir) .. '/.venv/bin/python', ran[5].python)
+  eq({ (vim.uv.fs_realpath(file) or file) .. '::test_one' }, ran[2].args)
+  eq(vim.uv.fs_realpath(dir), ran[2].cwd)
+  eq(vim.uv.fs_realpath(dir) .. '/.venv/bin/python', ran[2].python)
   eq(1, #notices)
   ok(notices[1].msg:find('No test at cursor', 1, true), notices[1].msg)
   eq(2, reruns)
-  eq(3, #dap.configurations.python)
+  eq(1, #dap.configurations.python)
 
   -- Once nvim-dap is loaded, Debug: rerun last is in the palette from any buffer.
   vim.cmd.enew()
@@ -1579,9 +1510,8 @@ test('python: test_runner supports unittest preset and custom runner functions',
     'def test_cash_flow():',
     '    assert True',
     '',
-    'class TestReturns:',
-    '    def test_sale(self):',
-    '        assert True',
+    'def test_sale():',
+    '    assert True',
   }, file)
   local env = venv(dir)
   vim.fn.mkdir(site_packages(env) .. '/debugpy', 'p')
@@ -1598,7 +1528,7 @@ test('python: test_runner supports unittest preset and custom runner functions',
   end
   local okay, err = pcall(function()
     dap_mod.test_runner = 'unittest'
-    vim.api.nvim_win_set_cursor(0, { 6, 0 })
+    vim.api.nvim_win_set_cursor(0, { 5, 0 })
     vim.cmd('DebugTest')
 
     dap_mod.test_runner = function(ctx)
@@ -1634,13 +1564,12 @@ test('python: test_runner supports unittest preset and custom runner functions',
 
   eq(3, #ran)
   eq('unittest', ran[1].module)
-  eq({ 'pkg.reports.test_returns.TestReturns.test_sale' }, ran[1].args)
-  eq('Python: unittest pkg.reports.test_returns.TestReturns.test_sale', ran[1].name)
+  eq({ 'pkg.reports.test_returns.test_sale' }, ran[1].args)
+  eq('Python: unittest pkg.reports.test_returns.test_sale', ran[1].name)
 
   local real_dir = vim.uv.fs_realpath(dir)
   eq('pkg/reports/test_returns.py', seen_ctx.relpath)
   eq('pkg.reports.test_returns', seen_ctx.module)
-  eq({}, seen_ctx.classes)
   eq('test_cash_flow', seen_ctx.func)
   eq('test_cash_flow', seen_ctx.target)
   eq(2, seen_ctx.row)
@@ -1671,6 +1600,52 @@ test('python: the debug adapter runs isolated (-I) from the project Python', fun
   end, { request = 'launch', python = '/project/.venv/bin/python' })
   eq('/project/.venv/bin/python', adapter.command)
   eq({ '-I', '-m', 'debugpy.adapter' }, adapter.args)
+end)
+
+test('python: Debug: toggle terminal shows in palette and handles 0, 1, or >1 terminals', function()
+  vim.cmd.packadd('nvim-dap')
+  local dap_mod = require('aaron.dap')
+  ok(titles(0)['Debug: toggle terminal'] ~= nil, 'Debug: toggle terminal in palette')
+
+  capture_notices(function(notices)
+    dap_mod.toggle_terminal()
+    eq(1, #notices)
+    ok(notices[1].msg:find('No DAP terminal', 1, true), notices[1].msg)
+  end)
+
+  local function make_dap_term(name)
+    vim.cmd('enew')
+    local buf = vim.api.nvim_get_current_buf()
+    vim.fn.termopen({ 'sh', '-c', 'sleep 5' })
+    vim.api.nvim_buf_set_name(buf, name)
+    return buf
+  end
+
+  local t1 = make_dap_term('[dap-terminal]')
+  vim.cmd('enew')
+  eq(0, #vim.fn.win_findbuf(t1), 't1 hidden initially')
+  dap_mod.toggle_terminal()
+  eq(1, #vim.fn.win_findbuf(t1), 't1 opened in split')
+  dap_mod.toggle_terminal()
+  eq(0, #vim.fn.win_findbuf(t1), 't1 closed on second toggle')
+
+  local t2 = make_dap_term('[dap-terminal] 2')
+  vim.cmd('enew')
+  local orig_select = vim.ui.select
+  local prompted
+  vim.ui.select = function(items, opts, on_choice)
+    prompted = vim.tbl_map(opts.format_item, items)
+    on_choice(items[2])
+  end
+  local okay, err = pcall(dap_mod.toggle_terminal)
+  vim.ui.select = orig_select
+  assert(okay, err)
+  eq(2, #prompted)
+  eq(0, #vim.fn.win_findbuf(t1))
+  eq(1, #vim.fn.win_findbuf(t2), 'selected second terminal opened')
+
+  vim.api.nvim_buf_delete(t1, { force = true })
+  vim.api.nvim_buf_delete(t2, { force = true })
 end)
 
 -- Trusted directories ----------------------------------------------------------

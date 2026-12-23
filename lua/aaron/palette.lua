@@ -68,6 +68,14 @@ local function curated()
         require('aaron.dap').run_last()
       end,
     }
+    if vim.fn.exists(':DebugTerminal') == 0 then
+      items[#items + 1] = {
+        title = 'Debug: toggle terminal',
+        run = function()
+          require('aaron.dap').toggle_terminal()
+        end,
+      }
+    end
   end
   return items
 end
