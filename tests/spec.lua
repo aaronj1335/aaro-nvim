@@ -1373,49 +1373,154 @@ test('python: :Debug and F-keys only with debugpy in the project', function()
   local env = venv(dir)
   vim.cmd.edit(dir .. '/app.py')
   eq(0, vim.fn.exists(':Debug'))
+  eq(0, vim.fn.exists(':DebugTest'))
+  eq(0, vim.fn.exists(':DebugLast'))
   eq('', vim.fn.maparg('<F5>', 'n'))
+  eq(nil, titles(0)['Debug: test at cursor'])
+  eq(nil, titles(0)['Debug: rerun last'])
   vim.fn.mkdir(site_packages(env) .. '/debugpy', 'p')
   vim.fn.writefile({}, site_packages(env) .. '/debugpy/__init__.py')
   vim.bo.filetype = 'python' -- re-run the ftplugin
   eq(2, vim.fn.exists(':Debug'))
+  eq(2, vim.fn.exists(':DebugTest'))
+  eq(2, vim.fn.exists(':DebugLast'))
   eq('Debug: start/continue', vim.fn.maparg('<F5>', 'n', false, true).desc)
   eq('Debug: toggle breakpoint', vim.fn.maparg('<F9>', 'n', false, true).desc)
+  eq(':DebugTest', titles(0)['Debug: test at cursor'])
+  eq(':DebugLast', titles(0)['Debug: rerun last'])
   eq(0, vim.fn.exists(':DapContinue'), 'nvim-dap still not loaded')
+
+  -- Rerun last before nvim-dap is loaded notifies without loading nvim-dap.
+  local notices = capture_notices(function()
+    vim.cmd('DebugLast')
+  end)
+  eq(1, #notices)
+  ok(notices[1].msg:find('No configuration', 1, true), notices[1].msg)
+  eq(0, vim.fn.exists(':DapContinue'), 'DebugLast did not load nvim-dap')
+end)
+
+test('python: test_at_cursor finds pytest targets for functions, classes and decorators', function()
+  local dap_mod = require('aaron.dap')
+  vim.api.nvim_buf_set_lines(0, 0, -1, false, {
+    'import pytest', -- 1
+    'import unittest', -- 2
+    '', -- 3
+    'def helper():', -- 4
+    '    return 1', -- 5
+    '', -- 6
+    'def test_top():', -- 7
+    '    def inner():', -- 8
+    '        return 2', -- 9
+    '', -- 10
+    '    assert inner() == 2', -- 11
+    '', -- 12
+    '@pytest.mark.parametrize(', -- 13
+    '    "x",', -- 14
+    '    [1, 2],', -- 15
+    ')', -- 16
+    '@pytest.mark.slow', -- 17
+    'async def test_async(x):', -- 18
+    '    assert x > 0', -- 19
+    '', -- 20
+    'class TestMath:', -- 21
+    '    def setup_method(self):', -- 22
+    '        self.x = 1', -- 23
+    '', -- 24
+    '    def test_add(self):', -- 25
+    '        assert self.x + 1 == 2', -- 26
+    '', -- 27
+    '    class TestNested:', -- 28
+    '        def test_deep(self):', -- 29
+    '            pass', -- 30
+    '', -- 31
+    'class MathTests(unittest.TestCase):', -- 32
+    '    def test_sub(self):', -- 33
+    '        self.assertEqual(2 - 1, 1)', -- 34
+  })
+
+  eq(nil, dap_mod.test_at_cursor(0, 1), 'module import')
+  eq(nil, dap_mod.test_at_cursor(0, 5), 'non-test function')
+  eq('test_top', dap_mod.test_at_cursor(0, 7), 'def header')
+  eq('test_top', dap_mod.test_at_cursor(0, 9), 'nested helper inside test')
+  eq('test_top', dap_mod.test_at_cursor(0, 10), 'blank line inside test')
+  eq(nil, dap_mod.test_at_cursor(0, 12), 'blank line between tests')
+  eq('test_async', dap_mod.test_at_cursor(0, 13), 'multiline decorator start')
+  eq('test_async', dap_mod.test_at_cursor(0, 17), 'decorator above async test')
+  eq('test_async', dap_mod.test_at_cursor(0, 19), 'async test body')
+  eq('TestMath', dap_mod.test_at_cursor(0, 21), 'test class header')
+  eq('TestMath', dap_mod.test_at_cursor(0, 23), 'non-test method in test class')
+  eq('TestMath', dap_mod.test_at_cursor(0, 24), 'blank line in test class')
+  eq('TestMath::test_add', dap_mod.test_at_cursor(0, 26), 'method in test class')
+  eq('TestMath::TestNested::test_deep', dap_mod.test_at_cursor(0, 30), 'nested test class method')
+  eq('MathTests', dap_mod.test_at_cursor(0, 32), 'unittest.TestCase header')
+  eq('MathTests::test_sub', dap_mod.test_at_cursor(0, 34), 'unittest.TestCase method')
 end)
 
 test('python: :Debug subcommands pick their configurations by name', function()
   local dir = project('py-debug-sub')
-  vim.fn.writefile({ 'print(1)' }, dir .. '/app.py')
+  local file = dir .. '/test_app.py'
+  vim.fn.writefile({
+    'x = 1',
+    'class TestApp:',
+    '    def test_one(self):',
+    '        assert True',
+  }, file)
   local env = venv(dir)
   vim.fn.mkdir(site_packages(env) .. '/debugpy', 'p')
   vim.fn.writefile({}, site_packages(env) .. '/debugpy/__init__.py')
-  vim.cmd.edit(dir .. '/app.py')
+  vim.cmd.edit(file)
 
   vim.cmd.packadd('nvim-dap')
   local dap = require('dap')
-  local orig, ran = dap.run, {}
+  local orig_run, orig_last, ran, reruns = dap.run, dap.run_last, {}, 0
   dap.run = function(config)
     ran[#ran + 1] = config
   end
+  dap.run_last = function()
+    reruns = reruns + 1
+  end
+  local notices
   local okay, err = pcall(function()
     vim.cmd('Debug')
     vim.cmd('Debug pytest')
     vim.cmd('Debug attach')
     vim.cmd('Debug attach example.test:1234')
+    vim.api.nvim_win_set_cursor(0, { 4, 0 })
+    vim.cmd('DebugTest')
+    vim.cmd('Debug test')
+    vim.api.nvim_win_set_cursor(0, { 1, 0 })
+    notices = capture_notices(function()
+      vim.cmd('DebugTest')
+    end)
+    vim.cmd('DebugLast')
+    vim.cmd('Debug last')
   end)
-  dap.run = orig
+  dap.run, dap.run_last = orig_run, orig_last
   assert(okay, err)
   eq({
     'Python: current file',
     'Python: pytest current file',
     'Python: attach to debugpy on localhost:5678',
     'Python: attach to debugpy on example.test:1234',
+    'Python: pytest TestApp::test_one',
+    'Python: pytest TestApp::test_one',
   }, vim.tbl_map(function(c)
     return c.name
   end, ran))
   eq('pytest', ran[2].module)
   eq({ host = 'example.test', port = 1234 }, ran[4].connect)
+  eq('pytest', ran[5].module)
+  eq({ file .. '::TestApp::test_one' }, ran[5].args)
+  eq(vim.uv.fs_realpath(dir), ran[5].cwd)
+  eq(vim.uv.fs_realpath(dir) .. '/.venv/bin/python', ran[5].python)
+  eq(1, #notices)
+  ok(notices[1].msg:find('No test at cursor', 1, true), notices[1].msg)
+  eq(2, reruns)
   eq(3, #dap.configurations.python)
+
+  -- Once nvim-dap is loaded, Debug: rerun last is in the palette from any buffer.
+  vim.cmd.enew()
+  ok(titles(0)['Debug: rerun last'] ~= nil, 'Debug: rerun last available in non-Python buffer')
 end)
 
 test('python: the debug adapter runs isolated (-I) from the project Python', function()

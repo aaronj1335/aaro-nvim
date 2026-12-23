@@ -33,7 +33,7 @@ local function curated()
         { title = 'Diagnostics list', run = qo.diagnostics },
       }
     or {}
-  return vim.list_extend(pickers, {
+  local items = vim.list_extend(pickers, {
     { title = 'Format document', run = vim.lsp.buf.format },
     {
       title = 'Toggle inlay hints',
@@ -61,6 +61,15 @@ local function curated()
     },
     { title = 'Update plugins', run = vim.pack.update },
   })
+  if package.loaded.dap then
+    items[#items + 1] = {
+      title = 'Debug: rerun last',
+      run = function()
+        require('aaron.dap').run_last()
+      end,
+    }
+  end
+  return items
 end
 
 local function add_keymaps(maps, out)
@@ -85,10 +94,10 @@ end
 
 local function add_commands(cmds, out)
   for name, cmd in vim.spairs(cmds) do
-    -- For Lua commands, `definition` is the description.
-    if cmd.callback and (cmd.definition or '') ~= '' then
+    local desc = (cmd.desc and cmd.desc ~= '') and cmd.desc or (cmd.definition or '')
+    if cmd.callback and desc ~= '' then
       out[#out + 1] = {
-        title = cmd.definition,
+        title = desc,
         key = ':' .. name,
         run = function()
           if cmd.nargs == '1' or cmd.nargs == '+' then
