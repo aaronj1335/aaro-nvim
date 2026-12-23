@@ -78,8 +78,43 @@ local function load()
   return dap
 end
 
+-- 'pytest' (default), 'unittest', or a function(ctx) returning a dap config
+-- table (merged over the default Python launch config unless request == 'attach').
+-- Projects can set this in `.nvim/*.lua`.
+M.test_runner = 'pytest'
+
+local test_runners = {
+  pytest = function(ctx)
+    return {
+      name = 'Python: pytest ' .. ctx.target,
+      module = 'pytest',
+      args = { ctx.file .. '::' .. ctx.target },
+    }
+  end,
+  unittest = function(ctx)
+    local parts = {}
+    if ctx.module then
+      parts[#parts + 1] = ctx.module
+    end
+    vim.list_extend(parts, ctx.classes)
+    if ctx.func then
+      parts[#parts + 1] = ctx.func
+    end
+    local dotted = table.concat(parts, '.')
+    return {
+      name = 'Python: unittest ' .. dotted,
+      module = 'unittest',
+      args = { dotted },
+    }
+  end,
+}
+
 local function is_blank(line)
   return line:match('^%s*$') ~= nil
+end
+
+local function is_comment(line)
+  return line:match('^%s*#') ~= nil
 end
 
 local function indent_of(line)
@@ -91,42 +126,93 @@ local function indent_of(line)
   return col
 end
 
-local function parse_header(line)
-  local fn = line:match('^%s*async%s+def%s+([%a_][%w_]*)%s*%(')
-    or line:match('^%s*def%s+([%a_][%w_]*)%s*%(')
+local function parse_header(lines, row)
+  local line = lines[row]
+  local fn = line:match('^%s*async%s+def%s+([%a_][%w_]*)%s*[%[(]')
+    or line:match('^%s*def%s+([%a_][%w_]*)%s*[%[(]')
   if fn then
     return { kind = 'def', name = fn }
   end
-  local cls, bases = line:match('^%s*class%s+([%a_][%w_]*)%s*(%b())%s*:')
-  if not cls then
-    cls = line:match('^%s*class%s+([%a_][%w_]*)%s*[:(]')
-  end
+  local cls = line:match('^%s*class%s+([%a_][%w_]*)%s*[:(%[]')
   if cls then
-    return { kind = 'class', name = cls, bases = bases or '' }
+    local header = line
+    local i = row
+    while header:find('(', 1, true) and not header:find(')', 1, true) and i < #lines do
+      i = i + 1
+      header = header .. '\n' .. lines[i]
+    end
+    return { kind = 'class', name = cls, bases = header:match('(%b())') or '' }
   end
 end
 
-local function decorated_target(lines, row)
-  local ind = indent_of(lines[row])
-  for i = row + 1, #lines do
-    local line = lines[i]
-    if not is_blank(line) and not line:match('^%s*#') then
-      local line_ind = indent_of(line)
-      if line_ind < ind then
-        return nil
-      elseif line_ind == ind then
-        if parse_header(line) then
-          return i
-        elseif not line:match('^%s*@') and not line:match('^%s*%)') then
-          return nil
+-- Tracks triple-quoted strings, bracket depth, and explicit `\` continuations
+-- so unindented string bodies and multiline headers don't pop enclosing scopes.
+local function advance_lexer(line, state)
+  local i, len = 1, #line
+  local last_non_ws
+  while i <= len do
+    if state.triple then
+      local ch = line:sub(i, i)
+      if ch == '\\' then
+        i = i + 2
+      elseif line:sub(i, i + 2) == state.triple then
+        local q = state.triple:sub(1, 1)
+        while line:sub(i + 3, i + 3) == q do
+          i = i + 1
         end
+        state.triple = nil
+        i = i + 3
+        last_non_ws = q
+      else
+        i = i + 1
+      end
+    else
+      local ch = line:sub(i, i)
+      if ch == '#' then
+        break
+      elseif line:sub(i, i + 2) == '"""' or line:sub(i, i + 2) == "'''" then
+        state.triple = line:sub(i, i + 2)
+        i = i + 3
+        last_non_ws = ch
+      elseif ch == '"' or ch == "'" then
+        local quote = ch
+        i = i + 1
+        while i <= len do
+          local c = line:sub(i, i)
+          if c == '\\' then
+            i = i + 2
+          elseif c == quote then
+            i = i + 1
+            break
+          else
+            i = i + 1
+          end
+        end
+        last_non_ws = quote
+      else
+        if ch == '(' or ch == '[' or ch == '{' then
+          state.paren = state.paren + 1
+        elseif ch == ')' or ch == ']' or ch == '}' then
+          state.paren = math.max(0, state.paren - 1)
+        end
+        if not ch:match('%s') then
+          last_non_ws = ch
+        end
+        i = i + 1
       end
     end
   end
+  state.cont = (state.triple == nil) and (last_non_ws == '\\')
 end
 
--- Returns the pytest node target under the cursor (e.g. `TestMath::test_add`
--- or `test_add`), or nil outside any test function or test class.
+local function pop_scopes(scopes, ind)
+  while #scopes > 0 and scopes[#scopes].indent >= ind do
+    scopes[#scopes] = nil
+  end
+end
+
+-- Returns `{ classes = { ... }, func = name|nil, target = 'Class::test' }` for
+-- the enclosing test function or test class at `row`, or nil outside any test.
 function M.test_at_cursor(buf, row)
   buf = buf or 0
   row = row or vim.api.nvim_win_get_cursor(0)[1]
@@ -135,60 +221,81 @@ function M.test_at_cursor(buf, row)
     return nil
   end
 
-  if lines[row]:match('^%s*@') then
-    row = decorated_target(lines, row) or row
-  end
-
-  local cur_indent = 0
-  if not is_blank(lines[row]) then
-    cur_indent = indent_of(lines[row])
-  else
-    -- A blank line belongs to the next non-blank block, so blank lines between
-    -- top-level tests don't attach to the preceding test.
-    for i = row + 1, #lines do
-      if not is_blank(lines[i]) then
-        cur_indent = indent_of(lines[i])
-        break
-      end
-    end
-  end
-
+  local state = { triple = nil, paren = 0, cont = false }
   local scopes = {}
-  local cur_header = parse_header(lines[row])
-  if cur_header then
-    scopes[#scopes + 1] = cur_header
-  end
+  local decorator_indent
 
-  local limit = cur_indent
-  for i = row - 1, 1, -1 do
-    if limit == 0 then
-      break
-    end
+  for i = 1, row do
     local line = lines[i]
-    if not is_blank(line) and not line:match('^%s*#') then
+    local in_cont = state.triple ~= nil or state.paren > 0 or state.cont
+    if not in_cont and not is_blank(line) and not is_comment(line) then
       local ind = indent_of(line)
-      if ind < limit then
-        limit = ind
-        local header = parse_header(line)
+      pop_scopes(scopes, ind)
+      if line:match('^%s*@') then
+        decorator_indent = ind
+      else
+        decorator_indent = nil
+        local header = parse_header(lines, i)
         if header then
+          header.indent = ind
           scopes[#scopes + 1] = header
         end
       end
+    elseif i == row and not in_cont then
+      -- Blank lines and column-0 comments belong to the next statement's block,
+      -- so blank lines between tests don't attach to the preceding test.
+      local ind = is_comment(line) and indent_of(line) or 0
+      if ind == 0 then
+        for j = row + 1, #lines do
+          if not is_blank(lines[j]) and not is_comment(lines[j]) then
+            ind = indent_of(lines[j])
+            break
+          end
+        end
+      end
+      pop_scopes(scopes, ind)
+    end
+    advance_lexer(line, state)
+  end
+
+  if decorator_indent then
+    for i = row + 1, #lines do
+      local line = lines[i]
+      local in_cont = state.triple ~= nil or state.paren > 0 or state.cont
+      if not in_cont and not is_blank(line) and not is_comment(line) then
+        local ind = indent_of(line)
+        if ind < decorator_indent then
+          break
+        elseif ind == decorator_indent then
+          local header = parse_header(lines, i)
+          if header then
+            header.indent = ind
+            scopes[#scopes + 1] = header
+            break
+          elseif not line:match('^%s*@') then
+            break
+          end
+        end
+      end
+      advance_lexer(line, state)
     end
   end
 
   local classes = {}
-  for i = #scopes, 1, -1 do
-    local scope = scopes[i]
+  for _, scope in ipairs(scopes) do
     if scope.kind == 'class' then
       classes[#classes + 1] = scope
     else
       if vim.startswith(scope.name, 'test_') then
-        local parts = vim.tbl_map(function(c)
+        local class_names = vim.tbl_map(function(c)
           return c.name
         end, classes)
-        parts[#parts + 1] = scope.name
-        return table.concat(parts, '::')
+        local parts = vim.list_extend(vim.deepcopy(class_names), { scope.name })
+        return {
+          classes = class_names,
+          func = scope.name,
+          target = table.concat(parts, '::'),
+        }
       end
       break
     end
@@ -196,36 +303,74 @@ function M.test_at_cursor(buf, row)
 
   local last_class = classes[#classes]
   if last_class and (vim.startswith(last_class.name, 'Test') or last_class.bases:find('TestCase', 1, true)) then
-    return table.concat(
-      vim.tbl_map(function(c)
-        return c.name
-      end, classes),
-      '::'
-    )
+    local class_names = vim.tbl_map(function(c)
+      return c.name
+    end, classes)
+    return {
+      classes = class_names,
+      func = nil,
+      target = table.concat(class_names, '::'),
+    }
   end
 end
 
 function M.run_test(buf, row)
   buf = buf or 0
+  row = row or vim.api.nvim_win_get_cursor(0)[1]
   local file = vim.api.nvim_buf_get_name(buf)
-  local target = M.test_at_cursor(buf, row)
-  if file == '' or not target then
+  local found = M.test_at_cursor(buf, row)
+  if file == '' or not found then
     return vim.notify('No test at cursor', vim.log.levels.WARN)
   end
   local env = project.env(buf)
   if not env then
     return
   end
+  local runner = M.test_runner or 'pytest'
+  local resolve = type(runner) == 'function' and runner or test_runners[runner]
+  if not resolve then
+    return vim.notify('Debug: unknown test_runner ' .. vim.inspect(runner), vim.log.levels.ERROR)
+  end
+  local real_file = vim.uv.fs_realpath(file) or file
+  local relpath = vim.fs.relpath(env.root, real_file)
+  local mod = relpath and relpath:match('^(.+)%.py$')
+  local ctx = {
+    file = file,
+    relpath = relpath,
+    module = mod and mod:gsub('/', '.') or nil,
+    classes = found.classes,
+    func = found.func,
+    target = found.target,
+    env = env,
+    buf = buf,
+    row = row,
+  }
+  local custom = resolve(ctx)
+  if not custom then
+    return
+  end
   local dap = load()
   -- Resolve cwd, python and args now so Debug: rerun last still runs this test
   -- after switching to another file or stepping into a library module.
-  local config = vim.tbl_extend('force', configs.pytest, {
-    name = 'Python: pytest ' .. target,
-    cwd = env.root,
-    python = env.python,
-    args = { file .. '::' .. target },
-  })
-  dap.run(config)
+  local defaults
+  if custom.request == 'attach' or (custom.type and custom.type ~= 'python') then
+    defaults = {
+      type = 'python',
+      name = 'Python: test ' .. found.target,
+      justMyCode = false,
+    }
+  else
+    defaults = {
+      type = 'python',
+      request = 'launch',
+      name = 'Python: test ' .. found.target,
+      cwd = env.root,
+      python = env.python,
+      console = 'integratedTerminal',
+      justMyCode = false,
+    }
+  end
+  dap.run(vim.tbl_extend('force', defaults, custom))
 end
 
 function M.run_last()

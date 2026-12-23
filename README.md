@@ -56,6 +56,19 @@ A Python project:
 uv add --dev pyright ruff debugpy
 ```
 
+`:DebugTest` ("Debug: test at cursor") runs `pytest` by default. For `unittest`
+or a custom test runner, set `test_runner` in the project's `.nvim/init.lua`:
+
+```lua
+-- 'pytest' (default), 'unittest', or a function(ctx) returning a dap config
+require('aaron.dap').test_runner = function(ctx)
+  return {
+    program = ctx.env.root .. '/scripts/test.py',
+    args = { ctx.relpath, '-k', ctx.func },
+  }
+end
+```
+
 Reopen a file (`:e`) after installing a tool while Neovim is running.
 
 ## Reopening a project
