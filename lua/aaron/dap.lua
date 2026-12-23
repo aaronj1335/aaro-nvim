@@ -6,12 +6,8 @@ local project = require('aaron.project')
 
 local M = {}
 
--- In the order nvim-dap lists their configurations.
-local config_names = { 'file', 'pytest', 'attach' }
-local subcommands = { 'file', 'pytest', 'test', 'attach', 'last' }
-
--- By subcommand, once nvim-dap is loaded.
-local configs
+local subcommands = { 'file', 'test', 'last' }
+local file_config
 
 -- `-I` keeps the working directory and $PYTHON* variables off the adapter's
 -- import path, so only the venv's own debugpy can run.
@@ -38,7 +34,7 @@ local function load()
     vim.cmd.packadd('nvim-dap')
   end
   local dap = require('dap')
-  if configs then
+  if file_config then
     return dap
   end
   dap.adapters.python = M.adapter
@@ -49,32 +45,20 @@ local function load()
     end
   end
   -- justMyCode mirrors "debugpy.debugJustMyCode": false in VS Code.
-  local launch = {
+  file_config = {
     type = 'python',
     request = 'launch',
+    name = 'Python: current file',
+    program = '${file}',
     cwd = from_env('root'),
     python = from_env('python'),
     console = 'integratedTerminal',
     justMyCode = false,
   }
-  configs = {
-    file = vim.tbl_extend('force', launch, { name = 'Python: current file', program = '${file}' }),
-    pytest = vim.tbl_extend('force', launch, {
-      name = 'Python: pytest current file',
-      module = 'pytest',
-      args = { '${file}' },
-    }),
-    attach = {
-      type = 'python',
-      request = 'attach',
-      name = 'Python: attach to debugpy on localhost:5678',
-      connect = { host = '127.0.0.1', port = 5678 },
-      justMyCode = false,
-    },
-  }
-  dap.configurations.python = vim.tbl_map(function(sub)
-    return configs[sub]
-  end, config_names)
+  dap.configurations.python = { file_config }
+  vim.api.nvim_create_user_command('DebugTerminal', function()
+    M.toggle_terminal()
+  end, { desc = 'Debug: toggle terminal' })
   return dap
 end
 
@@ -96,7 +80,6 @@ local test_runners = {
     if ctx.module then
       parts[#parts + 1] = ctx.module
     end
-    vim.list_extend(parts, ctx.classes)
     if ctx.func then
       parts[#parts + 1] = ctx.func
     end
@@ -109,209 +92,28 @@ local test_runners = {
   end,
 }
 
-local function is_blank(line)
-  return line:match('^%s*$') ~= nil
-end
-
-local function is_comment(line)
-  return line:match('^%s*#') ~= nil
-end
-
-local function indent_of(line)
-  local ws = line:match('^([ \t]*)')
-  local col = 0
-  for i = 1, #ws do
-    col = col + (ws:byte(i) == 9 and 8 or 1)
-  end
-  return col
-end
-
-local function parse_header(lines, row)
-  local line = lines[row]
-  local fn = line:match('^%s*async%s+def%s+([%a_][%w_]*)%s*[%[(]')
-    or line:match('^%s*def%s+([%a_][%w_]*)%s*[%[(]')
-  if fn then
-    return { kind = 'def', name = fn }
-  end
-  local cls = line:match('^%s*class%s+([%a_][%w_]*)%s*[:(%[]')
-  if cls then
-    local header = line
-    local i = row
-    while header:find('(', 1, true) and not header:find(')', 1, true) and i < #lines do
-      i = i + 1
-      header = header .. '\n' .. lines[i]
-    end
-    return { kind = 'class', name = cls, bases = header:match('(%b())') or '' }
-  end
-end
-
--- Tracks triple-quoted strings, bracket depth, and explicit `\` continuations
--- so unindented string bodies and multiline headers don't pop enclosing scopes.
-local function advance_lexer(line, state)
-  local i, len = 1, #line
-  local last_non_ws
-  while i <= len do
-    if state.triple then
-      local ch = line:sub(i, i)
-      if ch == '\\' then
-        i = i + 2
-      elseif line:sub(i, i + 2) == state.triple then
-        local q = state.triple:sub(1, 1)
-        while line:sub(i + 3, i + 3) == q do
-          i = i + 1
-        end
-        state.triple = nil
-        i = i + 3
-        last_non_ws = q
-      else
-        i = i + 1
-      end
-    else
-      local ch = line:sub(i, i)
-      if ch == '#' then
-        break
-      elseif line:sub(i, i + 2) == '"""' or line:sub(i, i + 2) == "'''" then
-        state.triple = line:sub(i, i + 2)
-        i = i + 3
-        last_non_ws = ch
-      elseif ch == '"' or ch == "'" then
-        local quote = ch
-        i = i + 1
-        while i <= len do
-          local c = line:sub(i, i)
-          if c == '\\' then
-            i = i + 2
-          elseif c == quote then
-            i = i + 1
-            break
-          else
-            i = i + 1
-          end
-        end
-        last_non_ws = quote
-      else
-        if ch == '(' or ch == '[' or ch == '{' then
-          state.paren = state.paren + 1
-        elseif ch == ')' or ch == ']' or ch == '}' then
-          state.paren = math.max(0, state.paren - 1)
-        end
-        if not ch:match('%s') then
-          last_non_ws = ch
-        end
-        i = i + 1
-      end
-    end
-  end
-  state.cont = (state.triple == nil) and (last_non_ws == '\\')
-end
-
-local function pop_scopes(scopes, ind)
-  while #scopes > 0 and scopes[#scopes].indent >= ind do
-    scopes[#scopes] = nil
-  end
-end
-
--- Returns `{ classes = { ... }, func = name|nil, target = 'Class::test' }` for
--- the enclosing test function or test class at `row`, or nil outside any test.
+-- Returns `{ func = name, target = name }` for the enclosing `def test_*` at
+-- `row` in a `test_*` file, or nil outside any test.
 function M.test_at_cursor(buf, row)
   buf = buf or 0
-  row = row or vim.api.nvim_win_get_cursor(0)[1]
-  local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
-  if row < 1 or row > #lines then
+  local name = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(buf), ':t')
+  if not vim.startswith(name, 'test_') then
     return nil
   end
-
-  local state = { triple = nil, paren = 0, cont = false }
-  local scopes = {}
-  local decorator_indent
-
-  for i = 1, row do
-    local line = lines[i]
-    local in_cont = state.triple ~= nil or state.paren > 0 or state.cont
-    if not in_cont and not is_blank(line) and not is_comment(line) then
-      local ind = indent_of(line)
-      pop_scopes(scopes, ind)
-      if line:match('^%s*@') then
-        decorator_indent = ind
-      else
-        decorator_indent = nil
-        local header = parse_header(lines, i)
-        if header then
-          header.indent = ind
-          scopes[#scopes + 1] = header
-        end
+  row = row or vim.api.nvim_win_get_cursor(0)[1]
+  local lines = vim.api.nvim_buf_get_lines(buf, 0, row, false)
+  for r = #lines, 1, -1 do
+    local line = lines[r]
+    if line:match('^%s*async%s+def%s+') or line:match('^%s*def%s+') then
+      local fn = line:match('^%s*async%s+def%s+(test_[%w_]+)%s*%(')
+        or line:match('^%s*def%s+(test_[%w_]+)%s*%(')
+      if fn then
+        return { func = fn, target = fn }
       end
-    elseif i == row and not in_cont then
-      -- Blank lines and column-0 comments belong to the next statement's block,
-      -- so blank lines between tests don't attach to the preceding test.
-      local ind = is_comment(line) and indent_of(line) or 0
-      if ind == 0 then
-        for j = row + 1, #lines do
-          if not is_blank(lines[j]) and not is_comment(lines[j]) then
-            ind = indent_of(lines[j])
-            break
-          end
-        end
-      end
-      pop_scopes(scopes, ind)
-    end
-    advance_lexer(line, state)
-  end
-
-  if decorator_indent then
-    for i = row + 1, #lines do
-      local line = lines[i]
-      local in_cont = state.triple ~= nil or state.paren > 0 or state.cont
-      if not in_cont and not is_blank(line) and not is_comment(line) then
-        local ind = indent_of(line)
-        if ind < decorator_indent then
-          break
-        elseif ind == decorator_indent then
-          local header = parse_header(lines, i)
-          if header then
-            header.indent = ind
-            scopes[#scopes + 1] = header
-            break
-          elseif not line:match('^%s*@') then
-            break
-          end
-        end
-      end
-      advance_lexer(line, state)
+      return nil
     end
   end
-
-  local classes = {}
-  for _, scope in ipairs(scopes) do
-    if scope.kind == 'class' then
-      classes[#classes + 1] = scope
-    else
-      if vim.startswith(scope.name, 'test_') then
-        local class_names = vim.tbl_map(function(c)
-          return c.name
-        end, classes)
-        local parts = vim.list_extend(vim.deepcopy(class_names), { scope.name })
-        return {
-          classes = class_names,
-          func = scope.name,
-          target = table.concat(parts, '::'),
-        }
-      end
-      break
-    end
-  end
-
-  local last_class = classes[#classes]
-  if last_class and (vim.startswith(last_class.name, 'Test') or last_class.bases:find('TestCase', 1, true)) then
-    local class_names = vim.tbl_map(function(c)
-      return c.name
-    end, classes)
-    return {
-      classes = class_names,
-      func = nil,
-      target = table.concat(class_names, '::'),
-    }
-  end
+  return nil
 end
 
 function M.run_test(buf, row)
@@ -338,7 +140,6 @@ function M.run_test(buf, row)
     file = file,
     relpath = relpath,
     module = mod and mod:gsub('/', '.') or nil,
-    classes = found.classes,
     func = found.func,
     target = found.target,
     env = env,
@@ -380,6 +181,78 @@ function M.run_last()
   require('dap').run_last()
 end
 
+local function terminal_buffers()
+  local session_names = {}
+  local seen = {}
+  local dap = package.loaded.dap
+  if dap and dap.sessions then
+    for _, s in pairs(dap.sessions()) do
+      if s.term_buf and vim.api.nvim_buf_is_valid(s.term_buf) then
+        seen[s.term_buf] = true
+        session_names[s.term_buf] = s.config and s.config.name
+      end
+    end
+  end
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.api.nvim_buf_is_valid(buf) and vim.bo[buf].buftype == 'terminal' then
+      local name = vim.api.nvim_buf_get_name(buf)
+      if name:find('dap-terminal', 1, true) then
+        seen[buf] = true
+      end
+    end
+  end
+  local bufs = vim.tbl_keys(seen)
+  table.sort(bufs)
+  return bufs, session_names
+end
+
+local function toggle_terminal_buf(buf)
+  local tab_wins = {}
+  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+    if vim.api.nvim_win_get_buf(win) == buf then
+      tab_wins[#tab_wins + 1] = win
+    end
+  end
+  if #tab_wins > 0 then
+    for _, win in ipairs(tab_wins) do
+      pcall(vim.api.nvim_win_close, win, false)
+    end
+  else
+    vim.cmd('botright sbuffer ' .. buf)
+  end
+end
+
+function M.toggle_terminal()
+  if not package.loaded.dap then
+    return vim.notify('No DAP terminal', vim.log.levels.INFO)
+  end
+  local bufs, session_names = terminal_buffers()
+  if #bufs == 0 then
+    return vim.notify('No DAP terminal', vim.log.levels.INFO)
+  elseif #bufs == 1 then
+    return toggle_terminal_buf(bufs[1])
+  end
+  local tab_visible = {}
+  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+    tab_visible[vim.api.nvim_win_get_buf(win)] = true
+  end
+  local items = vim.tbl_map(function(buf)
+    local name = vim.api.nvim_buf_get_name(buf)
+    local label = session_names[buf] or (name ~= '' and vim.fn.fnamemodify(name, ':t') or '[dap-terminal]')
+    return { buf = buf, label = label, visible = tab_visible[buf] == true }
+  end, bufs)
+  vim.ui.select(items, {
+    prompt = 'DAP terminal:',
+    format_item = function(item)
+      return ('%d: %s%s'):format(item.buf, item.label, item.visible and ' (visible)' or '')
+    end,
+  }, function(choice)
+    if choice then
+      toggle_terminal_buf(choice.buf)
+    end
+  end)
+end
+
 function M.setup_buffer(buf)
   if not project.has_module(project.env(buf), 'debugpy') then
     return
@@ -417,16 +290,7 @@ function M.setup_buffer(buf)
       return M.run_last()
     end
     local dap = load()
-    local config = vim.deepcopy(configs[sub])
-    if sub == 'attach' and opts.fargs[2] then
-      local host, port = opts.fargs[2]:match('^(.-):?(%d+)$')
-      if not port then
-        return vim.notify('Debug attach: expected [host:]port', vim.log.levels.ERROR)
-      end
-      config.connect = { host = host ~= '' and host or '127.0.0.1', port = tonumber(port) }
-      config.name = ('Python: attach to debugpy on %s:%s'):format(config.connect.host, port)
-    end
-    dap.run(config)
+    dap.run(vim.deepcopy(file_config))
   end, {
     nargs = '*',
     complete = function(arglead, line)
@@ -437,7 +301,7 @@ function M.setup_buffer(buf)
         return vim.startswith(sub, arglead)
       end, subcommands)
     end,
-    desc = 'Debug: Python file|pytest|test|attach [host:]port|last (project debugpy)',
+    desc = 'Debug: Python file|test|last (project debugpy)',
   })
 end
 
