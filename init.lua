@@ -49,12 +49,8 @@ vim.o.smoothscroll = true
 -- (off by default).
 vim.o.modeline = false
 
--- Completion: popup as you type from buffer words (and LSP, see LspAttach),
--- nothing inserted until you accept an item with <CR> or <Tab> (or <C-y>);
--- <Up>/<Down> move through the items.
-vim.o.autocomplete = true
-vim.o.complete = '.^5,w^5,b^5,u^5'
-vim.o.completeopt = 'menuone,noselect,popup,fuzzy'
+local completion = require('aaron.completion')
+completion.setup()
 
 vim.g.netrw_banner = 0
 vim.g.netrw_liststyle = 3
@@ -93,17 +89,6 @@ vim.keymap.set('n', '<leader>h', vim.diagnostic.open_float, { desc = 'Show diagn
 -- Neovim's built-in LSP definition is <C-]>; gd is local-only. Buffer-local
 -- <leader>d (:BeanDoctor) still takes precedence in beancount ledgers.
 vim.keymap.set('n', 'gd', vim.lsp.buf.definition, { desc = 'Go to definition' })
--- <CR> and <Tab> accept, as in VS Code. 'autocomplete' forces 'completeopt'
--- noselect, so nothing is highlighted until <Down>; with nothing highlighted,
--- they take the top item, which VS Code would have preselected.
-for _, key in ipairs({ '<CR>', '<Tab>' }) do
-  vim.keymap.set('i', key, function()
-    if vim.fn.pumvisible() == 0 then
-      return key
-    end
-    return vim.fn.complete_info({ 'selected' }).selected == -1 and '<C-n><C-y>' or '<C-y>'
-  end, { expr = true, desc = 'Accept completion item' })
-end
 -- macOS terminals send Esc-Delete for ⌥⌫, which Neovim reads as <M-BS>.
 -- Unmapped, that falls back to <Esc> then <BS> and leaves insert mode.
 vim.keymap.set({ 'i', 'c' }, '<M-BS>', '<C-w>', { desc = 'Delete word before the cursor' })
@@ -169,13 +154,7 @@ vim.api.nvim_create_autocmd('LspAttach', {
     if not client then
       return
     end
-    if client:supports_method('textDocument/completion', ev.buf) then
-      vim.lsp.completion.enable(true, client.id, ev.buf, { autotrigger = true })
-      -- LSP items first in the as-you-type popup ('omnifunc' is the LSP's).
-      if not vim.bo[ev.buf].complete:find('^o') then
-        vim.bo[ev.buf].complete = 'o^10,' .. vim.bo[ev.buf].complete
-      end
-    end
+    completion.attach(client, ev.buf)
     if client:supports_method('textDocument/inlayHint', ev.buf) then
       vim.lsp.inlay_hint.enable(true, { bufnr = ev.buf })
     end

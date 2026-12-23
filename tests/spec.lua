@@ -248,6 +248,50 @@ test('options carried over from vimrc and VS Code', function()
   eq('ver:1,hor:2', vim.o.mousescroll)
 end)
 
+test('completion: markdown stays opted out across insert mode', function()
+  local dir = project('md-ac')
+  vim.cmd.edit(dir .. '/notes.md')
+  eq(false, vim.bo.autocomplete)
+  vim.api.nvim_exec_autocmds('InsertEnter', { buf = 0 })
+  vim.api.nvim_exec_autocmds('InsertLeave', { buf = 0 })
+  eq(false, vim.bo.autocomplete)
+end)
+
+test('completion: automatic LSP source ignores whitespace, punctuation and bare numbers', function()
+  local completion = require('aaron.completion')
+  local orig_info, orig_omni = vim.fn.complete_info, vim.lsp.omnifunc
+  local calls = 0
+  vim.lsp.omnifunc = function()
+    calls = calls + 1
+    return -2
+  end
+  local auto_flag = 1
+  vim.fn.complete_info = function()
+    return { auto = auto_flag }
+  end
+  local okay, err = pcall(function()
+    local function check(line)
+      -- Normal-mode cursor clamps to #line - 1; a trailing space keeps col == #line.
+      vim.api.nvim_buf_set_lines(0, 0, -1, false, { line .. ' ' })
+      vim.api.nvim_win_set_cursor(0, { 1, #line })
+      return completion.lsp(1, '')
+    end
+    for _, line in ipairs({ '', '    ', 'def f():', 'print(x)', 'x = ', 'x = 123', 'os.' }) do
+      eq(-3, check(line), 'auto skips ' .. vim.inspect(line))
+    end
+    eq(0, calls)
+    for _, line in ipairs({ '    p', '    foo_1', 'os.pa' }) do
+      eq(-2, check(line), 'auto queries ' .. vim.inspect(line))
+    end
+    eq(3, calls)
+    auto_flag = 0
+    eq(-2, check('    '), 'manual <C-n> still queries on whitespace')
+    eq(4, calls)
+  end)
+  vim.fn.complete_info, vim.lsp.omnifunc = orig_info, orig_omni
+  assert(okay, err)
+end)
+
 test('keymaps: Cmd-P, Cmd-Shift-P, Cmd-Shift-O, Cmd-/ and leader fallbacks', function()
   for lhs, desc in pairs({
     ['<D-p>'] = 'Quick open',

@@ -116,19 +116,116 @@ def comments_line(keys, path):
         return f.read().rstrip("\n")
 
 
+# An in-process server that behaves like pyright: async, isIncomplete = true,
+# triggerCharacters = {'.', '[', '"', "'"}, and False first in general scope.
+MOCK_PYRIGHT_LUA = r"""
+local function mock_pyright()
+  return {
+    request = function(method, params, callback)
+      if method == 'initialize' then
+        vim.schedule(function()
+          callback(nil, {
+            capabilities = {
+              completionProvider = {
+                triggerCharacters = { '.', '[', '"', "'" },
+              },
+            },
+          })
+        end)
+      elseif method == 'textDocument/completion' then
+        local ctx = params.context or {}
+        local line = vim.api.nvim_buf_get_lines(0, params.position.line, params.position.line + 1, false)[1] or ''
+        local before = line:sub(1, params.position.character)
+        vim.defer_fn(function()
+          local items
+          if before:match('os%.[%w_]*$') then
+            items = { { label = 'path', kind = 9 }, { label = 'environ', kind = 6 } }
+          elseif ctx.triggerCharacter == '[' or ctx.triggerCharacter == '"' or ctx.triggerCharacter == "'" then
+            items = {}
+          else
+            items = {
+              { label = 'False', kind = 14 },
+              { label = 'None', kind = 14 },
+              { label = 'True', kind = 14 },
+              { label = 'def', kind = 14 },
+              { label = 'os', kind = 9 },
+              { label = 'pass', kind = 14 },
+              { label = 'print', kind = 3 },
+            }
+          end
+          callback(nil, { isIncomplete = true, items = items })
+        end, 20)
+      else
+        vim.schedule(function() callback(nil, nil) end)
+      end
+      return true, 1
+    end,
+    notify = function() return true end,
+    is_closing = function() return false end,
+    terminate = function() end,
+  }
+end
+vim.api.nvim_create_autocmd('FileType', {
+  pattern = 'python',
+  callback = function(ev)
+    vim.lsp.start({ name = 'mock_pyright', cmd = mock_pyright }, { bufnr = ev.buf })
+  end,
+})
+"""
+
+
+def run_completion(path, content, keys, extra_args=()):
+    """Open path with content, type keys, and return the resulting file text."""
+    with open(path, "w") as f:
+        f.write(content)
+    done = path + ".done"
+    typed = [*keys, b"\x1b:w " + done.encode() + b"\r"]
+    if not run([*extra_args, path], typed, done):
+        return None
+    with open(done) as f:
+        return f.read()
+
+
 def accepts(path, keys):
     """The second line after typing "foo", keys, then "x" and <CR> under "foobar".
 
     Keys should accept a completion item; the <CR> (no popup) makes a new line.
     """
-    with open(path, "w") as f:
-        f.write("foobar\n")
-    done = path + ".done"
-    typed = [b"Gofoo", *keys, b"x\r", b"\x1b:w " + done.encode() + b"\r"]
-    if not run([path], typed, done):
-        return None
-    with open(done) as f:
-        return f.read().split("\n")[1:3]
+    text = run_completion(path, "foobar\n", [b"Gofoo", *keys, b"x\r"])
+    return None if text is None else text.split("\n")[1:3]
+
+
+NO_SURPRISE_COMPLETIONS = [
+    ("A on existing word then Enter", "foobar\nfoo\n", [b"GA", b"\r"], "foobar\nfoo\n\n"),
+    ("exact match then Enter", "foobar\n", [b"Gofoobar", b"\r"], "foobar\nfoobar\n\n"),
+    ("bare number then Enter", "x = 10\n", [b"Goy = 1", b"\r"], "x = 10\ny = 1\n\n"),
+]
+
+PYTHON_LSP_CASES = [
+    ("Python LSP: o on def line then Enter", "def f():\n", [b"o", b"\r"], "def f():\n\n\n"),
+    ("Python LSP: o on def line then Tab", "def f():\n", [b"o", b"\t", b"x"], "def f():\n        x\n"),
+    ("Python LSP: A on def line then Enter", "def f():\n", [b"A", b"\r"], "def f():\n\n"),
+    (
+        "Python LSP: typing def f(): slowly then Enter",
+        "\n",
+        [b"i", b"d", b"e", b"f", b" ", b"f", b"(", b")", b":", b"\r"],
+        "def f():\n\n",
+    ),
+    ("Python LSP: exact match pass then Enter", "def f():\n", [b"opass", b"\r"], "def f():\n    pass\n\n"),
+    ("Python LSP: pri then Enter accepts print", "def f():\n", [b"opri", b"\r"], "def f():\n    print\n"),
+    (
+        "Python LSP: os. trigger char then pa accepts path",
+        "import os\n",
+        [b"Goos", b".", b"pa", b"\r"],
+        "import os\nos.path\n",
+    ),
+    (
+        "Python LSP: manual <C-x><C-o> on blank indented line",
+        "def f():\n",
+        [b"o", b"\x18\x0f", b"\r"],
+        "def f():\n    False\n",
+    ),
+]
 
 
 def stop(pid, fd):
@@ -191,6 +288,28 @@ def main():
             else:
                 failures += 1
                 print(f"FAIL  {name}: left {lines!r}, not ['foobarx', '']", flush=True)
+        for i, (name, content, keys, expected) in enumerate(NO_SURPRISE_COMPLETIONS):
+            text = run_completion(os.path.join(tmp, f"nosurprise{i}.txt"), content, keys)
+            if text == expected:
+                print(f"ok    {name}", flush=True)
+            else:
+                failures += 1
+                print(f"FAIL  {name}: left {text!r}, not {expected!r}", flush=True)
+        mock_lsp = os.path.join(tmp, "mock_pyright.lua")
+        with open(mock_lsp, "w") as f:
+            f.write(MOCK_PYRIGHT_LUA)
+        for i, (name, content, keys, expected) in enumerate(PYTHON_LSP_CASES):
+            text = run_completion(
+                os.path.join(tmp, f"pylsp{i}.py"),
+                content,
+                keys,
+                extra_args=("--cmd", f"luafile {mock_lsp}"),
+            )
+            if text == expected:
+                print(f"ok    {name}", flush=True)
+            else:
+                failures += 1
+                print(f"FAIL  {name}: left {text!r}, not {expected!r}", flush=True)
     return 1 if failures else 0
 
 
