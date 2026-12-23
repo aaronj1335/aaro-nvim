@@ -616,24 +616,26 @@ def drain(fd, s):
                 if not os.read(fd, 65536): break
             except OSError:
                 break
-def drain_idle(fd, quiet=0.4, max_wait=4.0):
+def drain_idle(fd, quiet=0.4, max_wait=4.0, wait_first=False):
     deadline = time.monotonic() + max_wait
     last_io = time.monotonic()
+    seen = not wait_first
     while time.monotonic() < deadline:
         r, _, _ = select.select([fd], [], [], 0.05)
         if r:
             try:
                 if not os.read(fd, 65536): break
+                seen = True
                 last_io = time.monotonic()
             except OSError:
                 break
-        elif time.monotonic() - last_io >= quiet:
+        elif seen and time.monotonic() - last_io >= quiet:
             break
 pid, fd = pty.fork()
 if pid == 0:
     os.execvp('sh', ['sh', '-c', f'{src_cmd} | fzf --scheme=path --tiebreak="$1" --bind="$2" > "$3"', 'sh', tiebreak, zero_arg, out_path])
 fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack('HHHH', 30, 120, 0, 0))
-drain_idle(fd, quiet=0.4, max_wait=4.0)
+drain_idle(fd, quiet=0.4, max_wait=4.0, wait_first=True)
 for ch in query:
     os.write(fd, ch.encode())
     drain(fd, 0.01)
