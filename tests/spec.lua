@@ -1406,7 +1406,7 @@ test('python: :Debug and F-keys only with debugpy in the project', function()
   eq(0, vim.fn.exists(':DapContinue'), 'DebugLast did not load nvim-dap')
 end)
 
-test('python: test_at_cursor finds pytest targets for functions, classes and decorators', function()
+test('python: test_at_cursor finds tests inside multiline bodies, strings, signatures and classes', function()
   local dap_mod = require('aaron.dap')
   vim.api.nvim_buf_set_lines(0, 0, -1, false, {
     'import pytest', -- 1
@@ -1440,27 +1440,67 @@ test('python: test_at_cursor finds pytest targets for functions, classes and dec
     '        def test_deep(self):', -- 29
     '            pass', -- 30
     '', -- 31
-    'class MathTests(unittest.TestCase):', -- 32
-    '    def test_sub(self):', -- 33
-    '        self.assertEqual(2 - 1, 1)', -- 34
+    'class MathTests(', -- 32
+    '    unittest.TestCase,', -- 33
+    '):', -- 34
+    '    def test_sub(self):', -- 35
+    '        self.assertEqual(2 - 1, 1)', -- 36
+    '', -- 37
+    'def test_cash_flow_for_sale(', -- 38
+    '    tmp_path,', -- 39
+    ') -> None:', -- 40
+    '    ledger = """', -- 41
+    '2020-01-01 open Assets:Cash USD', -- 42
+    '2020-01-01 * "Buy"', -- 43
+    '"""', -- 44
+    '# col-0 comment inside test', -- 45
+    '    items = [', -- 46
+    '1,', -- 47
+    '    ]', -- 48
+    '    assert ledger and items', -- 49
+    '    # trailing comment', -- 50
   })
+
+  local function target_at(row)
+    local found = dap_mod.test_at_cursor(0, row)
+    return found and found.target or nil
+  end
 
   eq(nil, dap_mod.test_at_cursor(0, 1), 'module import')
   eq(nil, dap_mod.test_at_cursor(0, 5), 'non-test function')
-  eq('test_top', dap_mod.test_at_cursor(0, 7), 'def header')
-  eq('test_top', dap_mod.test_at_cursor(0, 9), 'nested helper inside test')
-  eq('test_top', dap_mod.test_at_cursor(0, 10), 'blank line inside test')
-  eq(nil, dap_mod.test_at_cursor(0, 12), 'blank line between tests')
-  eq('test_async', dap_mod.test_at_cursor(0, 13), 'multiline decorator start')
-  eq('test_async', dap_mod.test_at_cursor(0, 17), 'decorator above async test')
-  eq('test_async', dap_mod.test_at_cursor(0, 19), 'async test body')
-  eq('TestMath', dap_mod.test_at_cursor(0, 21), 'test class header')
-  eq('TestMath', dap_mod.test_at_cursor(0, 23), 'non-test method in test class')
-  eq('TestMath', dap_mod.test_at_cursor(0, 24), 'blank line in test class')
-  eq('TestMath::test_add', dap_mod.test_at_cursor(0, 26), 'method in test class')
-  eq('TestMath::TestNested::test_deep', dap_mod.test_at_cursor(0, 30), 'nested test class method')
-  eq('MathTests', dap_mod.test_at_cursor(0, 32), 'unittest.TestCase header')
-  eq('MathTests::test_sub', dap_mod.test_at_cursor(0, 34), 'unittest.TestCase method')
+  eq({ classes = {}, func = 'test_top', target = 'test_top' }, dap_mod.test_at_cursor(0, 7), 'def header')
+  eq('test_top', target_at(9), 'nested helper inside test')
+  eq('test_top', target_at(10), 'blank line inside test')
+  eq(nil, target_at(12), 'blank line between tests')
+  eq('test_async', target_at(13), 'multiline decorator start')
+  eq('test_async', target_at(14), 'inside multiline decorator')
+  eq('test_async', target_at(16), 'multiline decorator closing paren')
+  eq('test_async', target_at(17), 'decorator above async test')
+  eq('test_async', target_at(19), 'async test body')
+  eq({ classes = { 'TestMath' }, func = nil, target = 'TestMath' }, dap_mod.test_at_cursor(0, 21), 'test class header')
+  eq('TestMath', target_at(23), 'non-test method in test class')
+  eq('TestMath', target_at(24), 'blank line in test class')
+  eq(
+    { classes = { 'TestMath' }, func = 'test_add', target = 'TestMath::test_add' },
+    dap_mod.test_at_cursor(0, 26),
+    'method in test class'
+  )
+  eq(
+    { classes = { 'TestMath', 'TestNested' }, func = 'test_deep', target = 'TestMath::TestNested::test_deep' },
+    dap_mod.test_at_cursor(0, 30),
+    'nested test class method'
+  )
+  eq('MathTests', target_at(32), 'multiline unittest.TestCase header')
+  eq('MathTests::test_sub', target_at(36), 'unittest.TestCase method')
+  eq('test_cash_flow_for_sale', target_at(38), 'multiline def header')
+  eq('test_cash_flow_for_sale', target_at(39), 'multiline def parameter')
+  eq('test_cash_flow_for_sale', target_at(40), 'multiline def closing paren')
+  eq('test_cash_flow_for_sale', target_at(42), 'col-0 line inside triple-quoted string')
+  eq('test_cash_flow_for_sale', target_at(44), 'closing triple quotes at col 0')
+  eq('test_cash_flow_for_sale', target_at(45), 'col-0 comment inside test')
+  eq('test_cash_flow_for_sale', target_at(47), 'col-0 line inside multiline list')
+  eq('test_cash_flow_for_sale', target_at(49), 'statement after triple-quoted string and multiline def')
+  eq('test_cash_flow_for_sale', target_at(50), 'indented trailing comment inside test')
 end)
 
 test('python: :Debug subcommands pick their configurations by name', function()
@@ -1528,6 +1568,100 @@ test('python: :Debug subcommands pick their configurations by name', function()
   -- Once nvim-dap is loaded, Debug: rerun last is in the palette from any buffer.
   vim.cmd.enew()
   ok(titles(0)['Debug: rerun last'] ~= nil, 'Debug: rerun last available in non-Python buffer')
+end)
+
+test('python: test_runner supports unittest preset and custom runner functions', function()
+  local dir = project('py-debug-runner')
+  local sub = dir .. '/pkg/reports'
+  vim.fn.mkdir(sub, 'p')
+  local file = sub .. '/test_returns.py'
+  vim.fn.writefile({
+    'def test_cash_flow():',
+    '    assert True',
+    '',
+    'class TestReturns:',
+    '    def test_sale(self):',
+    '        assert True',
+  }, file)
+  local env = venv(dir)
+  vim.fn.mkdir(site_packages(env) .. '/debugpy', 'p')
+  vim.fn.writefile({}, site_packages(env) .. '/debugpy/__init__.py')
+  vim.cmd.edit(file)
+
+  vim.cmd.packadd('nvim-dap')
+  local dap = require('dap')
+  local dap_mod = require('aaron.dap')
+  local orig_run, orig_runner = dap.run, dap_mod.test_runner
+  local ran, seen_ctx, bad_notices = {}, nil, nil
+  dap.run = function(config)
+    ran[#ran + 1] = config
+  end
+  local okay, err = pcall(function()
+    dap_mod.test_runner = 'unittest'
+    vim.api.nvim_win_set_cursor(0, { 6, 0 })
+    vim.cmd('DebugTest')
+
+    dap_mod.test_runner = function(ctx)
+      seen_ctx = ctx
+      return {
+        program = ctx.env.root .. '/scripts/test.py',
+        args = { ctx.relpath, '--test', ctx.func },
+        env = { CUSTOM = '1' },
+      }
+    end
+    vim.api.nvim_win_set_cursor(0, { 2, 0 })
+    vim.cmd('DebugTest')
+
+    -- Attach configs don't receive launch-only defaults (cwd, python, console).
+    dap_mod.test_runner = function()
+      return { request = 'attach', connect = { host = '127.0.0.1', port = 5679 } }
+    end
+    vim.cmd('DebugTest')
+
+    -- Returning nil aborts without launching.
+    dap_mod.test_runner = function()
+      return nil
+    end
+    vim.cmd('DebugTest')
+
+    dap_mod.test_runner = 'bogus'
+    bad_notices = capture_notices(function()
+      vim.cmd('DebugTest')
+    end)
+  end)
+  dap.run, dap_mod.test_runner = orig_run, orig_runner
+  assert(okay, err)
+
+  eq(3, #ran)
+  eq('unittest', ran[1].module)
+  eq({ 'pkg.reports.test_returns.TestReturns.test_sale' }, ran[1].args)
+  eq('Python: unittest pkg.reports.test_returns.TestReturns.test_sale', ran[1].name)
+
+  local real_dir = vim.uv.fs_realpath(dir)
+  eq('pkg/reports/test_returns.py', seen_ctx.relpath)
+  eq('pkg.reports.test_returns', seen_ctx.module)
+  eq({}, seen_ctx.classes)
+  eq('test_cash_flow', seen_ctx.func)
+  eq('test_cash_flow', seen_ctx.target)
+  eq(2, seen_ctx.row)
+
+  eq(real_dir .. '/scripts/test.py', ran[2].program)
+  eq(nil, ran[2].module, 'no stray pytest module on custom runner')
+  eq({ 'pkg/reports/test_returns.py', '--test', 'test_cash_flow' }, ran[2].args)
+  eq({ CUSTOM = '1' }, ran[2].env)
+  eq(real_dir, ran[2].cwd)
+  eq(real_dir .. '/.venv/bin/python', ran[2].python)
+  eq('Python: test test_cash_flow', ran[2].name)
+
+  eq('attach', ran[3].request)
+  eq('python', ran[3].type)
+  eq({ host = '127.0.0.1', port = 5679 }, ran[3].connect)
+  eq(nil, ran[3].cwd)
+  eq(nil, ran[3].python)
+  eq(nil, ran[3].console)
+
+  eq(1, #bad_notices)
+  ok(bad_notices[1].msg:find('unknown test_runner', 1, true), bad_notices[1].msg)
 end)
 
 test('python: the debug adapter runs isolated (-I) from the project Python', function()
