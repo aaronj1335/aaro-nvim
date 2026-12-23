@@ -607,13 +607,18 @@ test('quick open: zero-match fallback reaches .venv and node_modules source file
   local pty_helper = [[
 import fcntl, os, pty, select, struct, sys, termios, time
 src_cmd, tiebreak, zero_arg, query, out_path = sys.argv[1:6]
+def read_pty(fd):
+    data = os.read(fd, 65536)
+    if b'\x1b[6n' in data:
+        os.write(fd, b'\x1b[1;1R')
+    return data
 def drain(fd, s):
     end = time.monotonic() + s
     while time.monotonic() < end:
         r, _, _ = select.select([fd], [], [], 0.05)
         if r:
             try:
-                if not os.read(fd, 65536): break
+                if not read_pty(fd): break
             except OSError:
                 break
 def drain_idle(fd, quiet=0.4, max_wait=4.0, wait_first=False):
@@ -624,7 +629,7 @@ def drain_idle(fd, quiet=0.4, max_wait=4.0, wait_first=False):
         r, _, _ = select.select([fd], [], [], 0.05)
         if r:
             try:
-                if not os.read(fd, 65536): break
+                if not read_pty(fd): break
                 seen = True
                 last_io = time.monotonic()
             except OSError:
